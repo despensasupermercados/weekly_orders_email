@@ -523,11 +523,22 @@ async function ingestEmail(message, env) {
 
     const notes = notesFromBody(body.replace(/<[^>]+>/g, ' '));
     const r = await saveAzamara(env.HON, usable, 'azamara-mls');
+    // WHAT WAS NOT WRITTEN IS NAMED (parseAzamaraRows). A loading Ray dated with
+    // a word ("November") is a date we do not have, and the ask to Ray is that
+    // row; a cancelled loading is gone on purpose; an old draft sheet was not
+    // read. Each one said, so none of it is a silent drop.
+    const undated = rows.undated || [];
+    const cancelled = rows.cancelled || [];
     await logIngest(env, message.from,
-      `Azamara MLS (from ${parsedFrom}): ${r.written} rows, ${r.missing} with no PO` +
+      `Azamara MLS (from ${parsedFrom}${rows.sheet ? `, sheet "${rows.sheet}"` : ''}): ${r.written} rows, ${r.missing} with no PO` +
       (skipped.length
         ? ` | ${skipped.length} row(s) SKIPPED, no loading date: ${skipped.slice(0, 12).map((s) => `${s.ship} due ${s.due_date}`).join(', ')}${skipped.length > 12 ? ', ...' : ''}`
         : '') +
+      (undated.length
+        ? ` | ${undated.length} row(s) with a word, not a date, for BWS (not written, ask Ray): ${undated.slice(0, 12).map((u) => `${u.ship} ${u.loading_port || ''} loading ${u.loading_delivery_date || '?'} BWS "${u.bws}"`).join(', ')}`
+        : '') +
+      (cancelled.length ? ` | ${cancelled.length} cancelled row(s) skipped` : '') +
+      ((rows.ignoredSheets || []).length ? ` | other sheets not read: ${rows.ignoredSheets.join(', ')}` : '') +
       (notes.length ? ` | notes: ${notes.join(' // ')}` : ''));
 }
 
