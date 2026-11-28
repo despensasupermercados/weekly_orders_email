@@ -12,9 +12,14 @@ connector. Newest at the top of each list. Dates are 2026.
   ships (RAY-LOGIC.md §6c). Two dates were wrong on our side: Journey 30 Nov
   vs MLS 23 Nov (our MLS is the 16 Sep copy) and Legend 29 Nov vs OBP 26 Nov
   (schedule file vs OBP; asked of Ray). His "Azamara orders must be placed 1
-  month prior to the due date" has no source. Miguel, sent 28 Nov: "Until
+  month prior to the due date" has a source this entry first missed: the
+  inventory KB (Nov 2025), taught in the crew curriculum as "put your order
+  on OBP one month before the BWS date, so shoreside can review it",
+  unconfirmed by Ray. BWS is the deadline; the lead is when to place it.
+  Miguel, sent 28 Nov: "Until
   Ray confirms it, the email keeps the BWS date as the deadline." Do not
-  move the Azamara deadline without Ray's answer on file.
+  move the Azamara deadline, or add a "put on OBP by" date, without Ray's
+  answer on file.
   PR #67 (squash 5c5cc26): `src/lib/azamaraMls.js` gives each sheet its own
   header, allows a two-row header, keeps only the sheet whose loadings run
   latest, skips rows marked cancelled, and returns `.sheet`,

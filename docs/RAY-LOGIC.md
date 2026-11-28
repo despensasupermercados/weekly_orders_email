@@ -362,7 +362,7 @@ recMUx5oo55U0nC2i.
 | Pursuit, Onward, Quest, Vision | all correct | nothing to change |
 | Journey | "November 30 in CIMS, MLS shows November 23" | **he was right.** Ray's current MLS has BWS 23 Nov for the 15 Feb Montevideo loading (PO JRHOPO09413). Ours is the 16 Sep copy: the 27 Oct send was refused, fixed in #57, never resent. Same cause: Onward's next two loadings are missing (due 15 Jan 2027 for Barcelona 12 Mar; due 1 Feb for Athens 24 Apr) |
 | Legend | "due date of November 29 is incorrect. In OBP, the due date is November 26" | **right on the fact.** OBP's alert says DUE 11/26 for RLE261220006 (§4.17); Legend's Ordering Schedule file on file says ORDER DUE DATE 29 Nov. HON shows the same container with CT 26 Nov (`ctBy` = due − 3), equal to OBP's due. Not a fleet offset: Vision's schedule (25 Nov) matches OBP. Asked of Ray which holds |
-| Azamara, all | "orders must be placed 1 month prior to the due date" | no record supports it. **Miguel, 28 Nov: "Until Ray confirms it, the email keeps the BWS date as the deadline."** No code change |
+| Azamara, all | "orders must be placed 1 month prior to the due date" | **a source exists; this row first said none did.** The crew training curriculum (Brain cabinet recNE9AqeSCwTSUTG) teaches "Put your order on OBP one month before the BWS date, so shoreside can review it", from the inventory KB (Nov 2025), marked "Ray to confirm the one-month lead is current". BWS = the deadline to reach the warehouse; one month earlier = when to place the order for review. **Miguel, 28 Nov: "Until Ray confirms it, the email keeps the BWS date as the deadline."** If Ray confirms the lead, the email warns Azamara a month late and needs a "put on OBP by" date. No code change yet (Brain recuPV4gFWj5G0HcS) |
 
 Found while checking, fixed in PR #67 (§4.18): on Ray's real workbook the
 parser took the first sheet's header for every sheet, so every order read
@@ -384,6 +384,10 @@ Lessons kept:
   is stale since October; nobody acted on it until a person caught a date.
 - A parser test built from a hand-made table proves nothing about the
   sender's real file. Build the fixture from his layout.
+- "No record" means the Brain, the cabinet and the KB were all searched.
+  The review of 28 Nov searched the Brain's records and the code, not the
+  inventory KB or the training material, and told Miguel the 1-month rule
+  had no source. It had one.
 
 ## 7. How to work with Ray (standing rules, learned the hard way)
 
