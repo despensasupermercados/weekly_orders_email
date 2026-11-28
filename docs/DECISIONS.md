@@ -7,6 +7,36 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **28 Nov — the Azamara deadline stays the BWS date; the MLS parser reads
+  Ray's real workbook.** Jonathan Alonzo checked the 23 Nov email on six
+  ships (RAY-LOGIC.md §6c). Two dates were wrong on our side: Journey 30 Nov
+  vs MLS 23 Nov (our MLS is the 16 Sep copy) and Legend 29 Nov vs OBP 26 Nov
+  (schedule file vs OBP; asked of Ray). His "Azamara orders must be placed 1
+  month prior to the due date" has no source. Miguel, sent 28 Nov: "Until
+  Ray confirms it, the email keeps the BWS date as the deadline." Do not
+  move the Azamara deadline without Ray's answer on file.
+  PR #67 (squash 5c5cc26): `src/lib/azamaraMls.js` gives each sheet its own
+  header, allows a two-row header, keeps only the sheet whose loadings run
+  latest, skips rows marked cancelled, and returns `.sheet`,
+  `.ignoredSheets`, `.cancelled`, `.undated`; the MLS ingest log names all
+  four. Fixture built from Ray's layout: `test/mlsLiveSheet.test.mjs`. The
+  file itself is still with Ray. Brain: rec0nY47BvBZREoJ0, recGvjF64Uz7PKL9B.
+- **16 Nov — stock sent to another ship is not the sender's usage; a
+  missing usage export raises an alarm.** Ray's spot check: Infinity TN619C
+  "Ship uses between 7-8 toners"; we planned on 11. Eclipse accepted 4 on
+  14 Oct, "transfer from infinity". PR #62: `src/lib/transfers.js` reads the
+  receiving ship's order line ("from <ship>" in PO or invoice, the sender a
+  ship in `par`, not the receiver) and `runwayDb.js` subtracts it from the
+  month and the six-month window; `tools/computed-month.mjs` replaces the
+  README SQL for our fallback month and nets the same way. Checked against
+  Ray's September export: 4 of 6 differing rows explained to the unit, no
+  false match. D1 repaired: October Infinity TN619C 11 → 7, Mariner 8 → 6
+  (2 to Enchantment). PR #63/#64: night check 16 (`usage_export`) warns from
+  the 8th, critical from the 15th, when Ray's export for last month is not
+  loaded. cims-hon took the same rule in PR #163 (PAYLOAD_VERSION 51,
+  `src/lib/transfersOut.js`). One rule, two copies: change both together.
+  Brain: recsusHgweoVuQCEA, recrOMh9b3Ztg2zb4, reciMjAvgykcEMf3D.
+
 - **13 Nov — Ray's 9 Nov table: "(OBP)" only on his figure; a negative
   month is read with the month before it; the rest is the usage source.**
   Ray, on the 9 Nov fleet email, marked 7 of 16 rows Incorrect, every one of

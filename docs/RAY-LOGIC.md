@@ -195,6 +195,24 @@ figure has netted out since 16 Nov (§4.2). He reads the
     do not replace Ray's export; with transfers netted (§4.2) our arithmetic applies
     OBP's formula to them. The "CIMS Final Data" rollup tab in the July to
     October files still holds 2025 only.
+17. **OBP's own due date per open order is in its alert email, not in the
+    export.** "[PROD] Urgent – PO Due Date Approaching", from
+    no-reply@dg3.com, names the container and carries order date, DUE DATE,
+    warehouse date, loading date, item count and PO. Read 28 Nov for Legend
+    RLE261220006: order 11/20, DUE 11/26, warehouse 12/18, loading 12/20,
+    5 items, no PO. The CSV export has no due-date column. Not ingested.
+    Use it to settle a due date when OBP and an Ordering Schedule file
+    disagree (§6c, Legend).
+18. **Ray's real Azamara MLS workbook is not the one-sheet table the parser
+    was written for** ("Azamara MLS 2025.xlsx", seen attached to his 23 Nov
+    email to Azamara ops). Several sheets, a 2023 draft first with no PO
+    column; the live sheet is "2026"; a header can span two rows; "cancelled"
+    sits in the Month or PO cell; five rows carry a month name in the BWS
+    cell. PR #67 (28 Nov) reads it as it is: header per sheet, two-row header,
+    the sheet whose loadings run latest only, cancelled rows skipped, undated
+    rows named in the ingest log. Proven on a copy of his layout
+    (`test/mlsLiveSheet.test.mjs`); the file itself still has to be sent to
+    azamara@cims.work.
 
 ## 5. Contradictions the Brain still carries — for Miguel to settle
 
@@ -264,7 +282,16 @@ figure has netted out since 16 Nov (§4.2). He reads the
    Without seven month-end counts (WX-103 today) or when the window nets to
    zero or less, an item stays on last month.
 
-## 6. Open with Ray (14 Oct, evening; updated 22 Oct)
+## 6. Open with Ray (14 Oct, evening; updated 22 Oct and 28 Nov)
+
+Open as of 28 Nov (from Miguel's sent emails of 16 and 28 Nov; Brain
+recdpADMN0vRQCUku):
+- Pursuit: recount all toner and paper, correct OBP (§6b).
+- October usage export, all three brands (night check 16 flags it).
+- Current Azamara MLS to azamara@cims.work; dates for its five month-only rows (§6c).
+- Legend RLE261220006: OBP 26 Nov or the schedule file's 29 Nov (§6c).
+- Jonathan's "1 month before the due date" for Azamara: his rule or not.
+- The handover count rule Miguel set on 16 Nov (§6b): acknowledged or not.
 
 Answered 22 Oct: floor-model toner on six months (§5.5, built); his month
 columns are deliveries beside the day's count (§4.14).
@@ -306,7 +333,7 @@ Miguel forwarded the email: "Plz spot check .. 5". Ray's verdicts, verbatim:
 | Legend waste box (DG3) | add 12 | "Correct" · "Ship has order for 12/06/2026 arrival" | the 12-piece rule (27 Oct fix) holds |
 | Infinity TN619C | 11 a month, add 9 | "Incorrect consumption" · "Ship uses between 7-8 toners, ship will adjust March order as needed" | **he was right**: Eclipse accepted 4 on 14 Oct, "transfer from infinity"; 11 - 4 = 7. Fixed (§4.2) |
 | Pursuit TN619C | 10 a month, add 10 | "Incorrect consumption" · "Kevin left the ship with inventory count errors, not 10 in consumption" | no transfer out. The counts say 13 → 8 in October with 5 received, and 8 → 4 from 1 to 15 Nov. Magenta moved the same way (9 in October). If the counts are wrong, the 4 aboard is wrong too: a recount settles it, code cannot |
-| Quest TN619C | nothing to add | "Correct" · "Vessel in drydock, nothing to order right now" | the email also said "7 days after you run out"; dry-dock dates are not on file, so the shelf is drawn down at the normal rate. Not built: no source for the dates |
+| Quest TN619C | nothing to add | "Correct" · "Vessel in drydock, nothing to order right now" | the email also said "7 days after you run out"; the shelf is drawn down at the normal rate. **Update 28 Nov:** the dates exist. The Brain has held the fleet dry dock schedule since 17-19 Nov (Dry Dock Schedule, rec8aWcLybQ00uMVc): Quest 1-25 Nov 2026, Athens (Elefsis); 22 dry docks 2026-2027. The email does not read it. Not built: Miguel's call |
 
 Lessons kept:
 - A month that jumps above the months before it is either stock that left
@@ -315,6 +342,48 @@ Lessons kept:
 - October's figure is ours (`computed`); Ray's October export never came.
   His export nets everything OBP knows; ours nets only what the receiver
   wrote down.
+
+Miguel's reply to Ray, sent 16 Nov: Infinity 7 and Mariner 6 (2 went to
+Enchantment) corrected; recount all toner and paper on Pursuit, TN619C and
+TN619M first, and correct OBP; send the October export; and a handover rule:
+"Every Printer Specialist handover ends with a full toner and paper count in
+OBP, done by both specialists before the outgoing one leaves." The dry-dock
+request was dropped from the sent version. No reply seen by 28 Nov.
+
+## 6c. Jonathan Alonzo's check of the 23 Nov 2026 email (six ships, 25 Nov)
+
+Miguel forwarded the email: "Plz spot heck 10 of these". Jonathan, Inventory
+Operations Officer, checked six ships line by line (due date, arrival, on
+board, monthly use, next delivery). Original: Brain cabinet file
+recMUx5oo55U0nC2i.
+
+| Ship | Jonathan | What the data says |
+|---|---|---|
+| Pursuit, Onward, Quest, Vision | all correct | nothing to change |
+| Journey | "November 30 in CIMS, MLS shows November 23" | **he was right.** Ray's current MLS has BWS 23 Nov for the 15 Feb Montevideo loading (PO JRHOPO09413). Ours is the 16 Sep copy: the 27 Oct send was refused, fixed in #57, never resent. Same cause: Onward's next two loadings are missing (due 15 Jan 2027 for Barcelona 12 Mar; due 1 Feb for Athens 24 Apr) |
+| Legend | "due date of November 29 is incorrect. In OBP, the due date is November 26" | **right on the fact.** OBP's alert says DUE 11/26 for RLE261220006 (§4.17); Legend's Ordering Schedule file on file says ORDER DUE DATE 29 Nov. HON shows the same container with CT 26 Nov (`ctBy` = due − 3), equal to OBP's due. Not a fleet offset: Vision's schedule (25 Nov) matches OBP. Asked of Ray which holds |
+| Azamara, all | "orders must be placed 1 month prior to the due date" | no record supports it. **Miguel, 28 Nov: "Until Ray confirms it, the email keeps the BWS date as the deadline."** No code change |
+
+Found while checking, fixed in PR #67 (§4.18): on Ray's real workbook the
+parser took the first sheet's header for every sheet, so every order read
+"no PO", 2023 drafts became rows, cancelled loadings became containers and
+month-text rows were dropped without a word. Sending the file before #67
+would have written those rows.
+
+Miguel's emails, sent 28 Nov. To Jonathan: both dates were wrong on our side;
+"Keep sending these every Monday." To Ray: send the current "Azamara MLS
+2025.xlsx" to azamara@cims.work; put a date on the five MLS rows that hold a
+month (Journey Venice "November", Portsmouth and Edinburgh "January"; Onward
+Barcelona Jun "October", Rome "January"); which Legend date is right; is the
+1-month rule his.
+
+Lessons kept:
+- A due date the email prints comes from one file. When a second source
+  (OBP's alert, a newer MLS) disagrees, the email is wrong until the file on
+  file is replaced. The night check's `mail_route` critical has said the MLS
+  is stale since October; nobody acted on it until a person caught a date.
+- A parser test built from a hand-made table proves nothing about the
+  sender's real file. Build the fixture from his layout.
 
 ## 7. How to work with Ray (standing rules, learned the hard way)
 
