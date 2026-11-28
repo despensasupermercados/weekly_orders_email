@@ -84,6 +84,12 @@ export function rowsFromHtml(html) {
 // not read cell fills, so `green` and `red` come back false from this path:
 // po_state reads 'raised' rather than 'confirmed' and date_changed is 0. The
 // pasted-body path still sees the colours. Dates and PO numbers are complete.
+// EACH ROW CARRIES ITS SHEET NAME (`row.sheet`), so the interpreter reads every
+// sheet with that sheet's own header. Ray's real workbook (23 Nov 2026, "Azamara
+// MLS 2025.xlsx") has eleven sheets: 2023 drafts first ("Sheet1", "Plan"), the
+// live schedule ("2026"), then order logs, photo paper and a UK schedule. Read
+// as one stream, the first sheet's header - which has no Month or PO column -
+// was used for all of them.
 export function rowsFromWorkbook(readSync, utils, buf) {
   const wb = readSync(buf, { type: typeof buf === 'string' ? 'binary' : 'array', cellStyles: true, cellDates: true });
   const out = [];
@@ -106,6 +112,7 @@ export function rowsFromWorkbook(readSync, utils, buf) {
           red: /^ff(0000|c000|e000)/i.test(font) || /^(ff0000|c00000)/i.test(font),
         });
       }
+      cells.sheet = name;
       out.push(cells);
     }
   }
@@ -128,10 +135,33 @@ const HEADERS = {
 
 const COUNTRYISH = /^(usa|united states|puerto rico|italy|spain|greece|china|south korea|new zealand|iceland|france|canada|japan)$/i;
 
+// A LOADING RAY HAS CANCELLED IS NOT A LOADING. His live sheet keeps the row
+// and writes "cancelled" in the Month or PO cell (Quest, Miami 8 Dec 2026;
+// Journey, Athens 2024). Read as a row, it is a container the email would tell
+// a ship to add to.
+const CANCELLED = /^cancel+ed$/i;
+
+// Returns the rows of ONE sheet: the live one. Properties on the array say what
+// was read and what was not, for the ingest log:
+//   .sheet          the sheet the rows came from (null for a pasted table)
+//   .ignoredSheets  other sheets that carried the same header, not used
+//   .cancelled      rows Ray marked cancelled, skipped
+//   .undated        rows whose BWS cell holds a word, not a date ("November"):
+//                   skipped, never guessed, and named so Ray can date them
 export function parseAzamaraRows(rows) {
+  const bySheet = new Map();
   let idx = null;
-  const out = [];
+  let sheet;
+  let cur = null;
   for (const cells of rows) {
+    // A NEW SHEET STARTS A NEW HEADER. The last sheet's columns say nothing
+    // about this one's.
+    if (cells.sheet !== sheet || !cur) {
+      sheet = cells.sheet;
+      idx = null;
+      if (!bySheet.has(sheet ?? null)) bySheet.set(sheet ?? null, { rows: [], cancelled: [], undated: [] });
+      cur = bySheet.get(sheet ?? null);
+    }
     const texts = cells.map((c) => c.text);
 
     if (!idx) {
@@ -148,11 +178,33 @@ export function parseAzamaraRows(rows) {
     const shipCell = at('ship');
     const ship = norm(shipCell && shipCell.text);
     // Skips the solid black separator rows and the trailing blank placeholder rows.
-    if (!AZ_SHIPS.some((s) => s.toLowerCase() === ship.toLowerCase())) continue;
+    if (!AZ_SHIPS.some((s) => s.toLowerCase() === ship.toLowerCase())) {
+      // A HEADER CAN TAKE TWO ROWS. On Ray's live sheet "Month" and "PO Number"
+      // sit on the row under "Ship ... Ship Load Date", so a header read from
+      // one row has no PO column and every order reads "no PO". A row that is
+      // not a ship's row may finish the header, for the columns not yet found.
+      texts.forEach((t, i) => {
+        for (const [k, re] of Object.entries(HEADERS)) if (idx[k] == null && re.test(t)) idx[k] = i;
+      });
+      continue;
+    }
+
+    if (cells.some((c, i) => i !== idx.ship && CANCELLED.test(String(c && c.text || '').trim()))) {
+      cur.cancelled.push({ ship, row: texts.filter(Boolean).join(' | ').slice(0, 120) });
+      continue;
+    }
 
     const bws = at('bws');
     const dueDate = toIso(bws && (bws.date || bws.text));
-    if (!dueDate) continue; // placeholder row for a loading not yet scheduled
+    if (!dueDate) {
+      // placeholder row for a loading not yet scheduled - unless the cell holds
+      // a word where the date belongs, which is Ray telling us something we
+      // cannot read as a date. Named, not guessed.
+      const word = norm(bws && bws.text);
+      const load = at('load');
+      if (word) cur.undated.push({ ship, bws: word, loading_delivery_date: toIso(load && (load.date || load.text)), loading_port: norm(at('port') && at('port').text) || null });
+      continue;
+    }
 
     const load = at('load');
     const po = at('po');
@@ -170,7 +222,7 @@ export function parseAzamaraRows(rows) {
     // cell is not a PO and must not read as "raised".
     const poRaw = norm(po && po.text);
     const poNum = /[A-Za-z0-9]/.test(poRaw) ? poRaw : '';
-    out.push({
+    cur.rows.push({
       ship,
       po_number: poNum || null,
       po_state: !poNum ? 'none' : (po && po.green ? 'confirmed' : 'raised'),
@@ -182,6 +234,20 @@ export function parseAzamaraRows(rows) {
       date_changed: ((bws && bws.red) || (load && load.red)) ? 1 : 0,
     });
   }
+  // THE LIVE SHEET IS THE ONE THAT REACHES FURTHEST AHEAD. Ray keeps old
+  // drafts beside the live schedule; the 2023 "Sheet1" and "Plan" carry the
+  // same BWS header and loadings that ended in 2024. Every sheet is read with
+  // its own header and only the one whose loadings run latest is used; the
+  // others are named. The live 2026 sheet carries the whole history anyway.
+  const groups = [...bySheet.entries()].filter(([, g]) => g.rows.length);
+  const latest = (g) => g.rows.reduce((m, r) => (r.loading_delivery_date && r.loading_delivery_date > m ? r.loading_delivery_date : m), '');
+  let pick = null;
+  for (const [name, g] of groups) if (!pick || latest(g) >= latest(pick[1])) pick = [name, g];
+  const out = pick ? pick[1].rows.slice() : [];
+  out.sheet = pick ? pick[0] : null;
+  out.ignoredSheets = groups.filter(([name]) => !pick || name !== pick[0]).map(([name]) => name);
+  out.cancelled = pick ? pick[1].cancelled : [];
+  out.undated = pick ? pick[1].undated : [];
   return out;
 }
 
