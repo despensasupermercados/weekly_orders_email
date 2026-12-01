@@ -389,6 +389,22 @@ Lessons kept:
   inventory KB or the training material, and told Miguel the 1-month rule
   had no source. It had one.
 
+## 6d. Jonathan Alonzo's check of the 30 Nov 2026 email (five ships, 1 Dec)
+
+Miguel forwarded the email on 30 Nov: "Pick 5 of them and spot check them."
+Jonathan answered on 1 Dec, line by line: due date, arrival, on board,
+monthly use, next delivery and quantity.
+
+| Ship | Jonathan | What the data says |
+|---|---|---|
+| Quest | due 28 Dec, arrives 18 Dec, on board, usage: all correct | nothing to change |
+| Journey 8.5x11, card stock | due 5 Jan, arrives 10 Mar, 14 and 7 on board, 15 and 3 a month, next delivery 5 Dec / 15 Feb: all correct | nothing to change |
+| Journey TN619Y | "7 boxes of yellow toner arriving [15 Feb] is incorrect ... 3 boxes on December 5, 2026 and the correct quantity on February 15, 2027 is 4 boxes" | **the total was right, the sentence was wrong.** The line summed two landings under "by" the last date. Each landing is now named (1 Dec). |
+| Vision TN634K | due 7 Dec, arrives 13 Jan, 1 on board, 5 a month, next delivery 16 Dec: all correct | nothing to change |
+
+Lesson kept: a reader takes "N more arriving by <date>" as one delivery on
+that date. When the figure is a sum, print the parts.
+
 ## 7. How to work with Ray (standing rules, learned the hard way)
 
 - Nothing goes to Ray that our own data can answer (Brain recZfDnmkCrqfODd3).

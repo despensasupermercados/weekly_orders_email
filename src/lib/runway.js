@@ -170,10 +170,18 @@ export function runsOutFirst({ ship, item, onHand, rate, arrivals, today, nextLo
   if (first.length) {
     const onTime = first.filter((a) => !a.eta || a.eta >= today);
     const late = first.filter((a) => a.eta && a.eta < today);
+    // EACH LANDING, NOT ONLY THE TOTAL. "7 more arriving by Mon 15 Feb" was
+    // 3 on 5 Dec and 4 on 15 Feb (Journey TN619Y, 30 Nov 2026); Jonathan
+    // Alonzo read it as 7 on 15 Feb and marked the line wrong. The crew needs
+    // the dates they will see on the dock, so the lines are kept by date.
+    const byDate = new Map();
+    for (const a of onTime) byDate.set(a.date, (byDate.get(a.date) || 0) + Number(a.qty));
+    const lines = [...byDate.entries()].sort(([d1], [d2]) => (d1 < d2 ? -1 : 1)).map(([date, qty]) => ({ date, qty }));
     arriveFirst = {
       qty: onTime.reduce((n, a) => n + Number(a.qty), 0),
       by: onTime.length ? onTime.map((a) => a.date).sort().pop() : null,
-      count: onTime.length,
+      count: lines.length,
+      lines,
     };
     if (late.length) arriveFirst.late = { qty: late.reduce((n, a) => n + Number(a.qty), 0), since: late.map((a) => a.eta).sort()[0] };
   }
