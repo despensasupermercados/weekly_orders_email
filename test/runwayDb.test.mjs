@@ -302,7 +302,7 @@ console.log('     never at a container whose order already closed; no schedule -
   assert.equal(inf.next_loading, '2026-12-08', 'the delivery that ends the gap, not the one before it');
   assert.equal(inf.order_due, '2026-10-22');
   assert.equal(inf.order_lands, '2027-01-14');
-  assert.deepEqual(inf.arrive_first, { qty: 8, by: '2026-11-14', count: 1 }, 'the 8 counted in the empty date are named');
+  assert.deepEqual(inf.arrive_first, { qty: 8, by: '2026-11-14', count: 1, lines: [{ date: '2026-11-14', qty: 8 }] }, 'the 8 counted in the empty date are named');
   const edge = got.find((f) => f.ship === 'Edge');
   assert.ok(edge, 'Edge: the open order lands 20 Nov, before the 30 Nov gap, and can carry the toner: a finding');
   assert.equal(edge.stockout, '2026-11-30');
@@ -353,7 +353,7 @@ console.log('     never at a container whose order already closed; no schedule -
   assert.equal(cyan.order_lands, '2027-02-05');
   assert.equal(cyan.next_loading, null, 'nothing known lands after the shelf empties');
   assert.equal(cyan.add_qty, 5, 'MFD toner tops up to the OBP par of 5, nothing aboard when the order lands');
-  assert.deepEqual(cyan.arrive_first, { qty: 1, by: '2026-11-07', count: 1, late: { qty: 1, since: '2026-10-10' } },
+  assert.deepEqual(cyan.arrive_first, { qty: 1, by: '2026-11-07', count: 1, lines: [{ date: '2026-11-07', qty: 1 }], late: { qty: 1, since: '2026-10-10' } },
     'the overdue line is counted but named apart with the date OBP gave it');
   const p11 = got2.find((f) => f.ship === 'Onward' && /11 x 17/.test(f.item));
   assert.ok(p11, 'Onward 11x17: the order lands 5 Feb, the shelf empties 6 Feb: a finding');

@@ -500,7 +500,18 @@ function arriveFirst(f) {
   const a = f.arrive_first;
   if (!a) return '';
   const parts = [];
-  if (a.qty) parts.push(`<strong>${a.qty}</strong> more arriving ${a.count > 1 ? 'by ' : ''}${fmtDowFull(a.by)}`);
+  // SEVERAL LANDINGS ARE NAMED ONE BY ONE. "7 more arriving by Mon 15 Feb"
+  // (Journey TN619Y, 30 Nov 2026) was 3 on 5 Dec and 4 on 15 Feb; Jonathan
+  // Alonzo read it as 7 on 15 Feb. Up to three landings print with their
+  // own date; more than three print the total, the count and the span.
+  const lines = Array.isArray(a.lines) ? a.lines.filter((l) => l && Number(l.qty) > 0) : [];
+  if (lines.length > 1 && lines.length <= 3) {
+    parts.push(lines.map((l) => `<strong>${l.qty}</strong> more arriving ${fmtDowFull(l.date)}`).join(', '));
+  } else if (lines.length > 3) {
+    parts.push(`<strong>${a.qty}</strong> more arriving in ${lines.length} deliveries, ${fmtDowFull(lines[0].date)} to ${fmtDowFull(lines[lines.length - 1].date)}`);
+  } else if (a.qty) {
+    parts.push(`<strong>${a.qty}</strong> more arriving ${a.count > 1 ? 'by ' : ''}${fmtDowFull(a.by)}`);
+  }
   if (a.late && a.late.qty) parts.push(`<strong>${a.late.qty}</strong> more overdue since ${fmtDowFull(a.late.since)}`);
   return parts.length ? ` &middot; ${parts.join(' &middot; ')}` : '';
 }

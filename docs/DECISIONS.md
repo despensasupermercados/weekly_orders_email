@@ -7,6 +7,22 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **1 Dec — several landings before the empty date are named one by one,
+  not summed under "by".** Jonathan Alonzo checked the 30 Nov email (Miguel:
+  "Pick 5 of them and spot check them") on Quest, Journey and Vision, line by
+  line: due date, arrival, on board, monthly use, next delivery. Everything
+  held except one sentence. Journey TN619Y read "8 on board · 7 more
+  arriving by Mon 15 Feb"; Jonathan: "Azamara Journey will receive 3 boxes
+  on December 5, 2026 and the correct quantity on February 15, 2027 is 4
+  boxes." The 7 was the total of two landings and "by" named the last; he
+  read 7 on 15 Feb. The total was right, the sentence was wrong.
+  `runsOutFirst` now keeps the landings by date (`arrive_first.lines`); the
+  email prints up to three with their own date ("3 more arriving Sat 5 Dec,
+  4 more arriving Mon 15 Feb") and, past three, the total with the count and
+  the span. One landing reads as before. Not replayed: the Cloudflare
+  connector needed re-authorising in this session, so D1 could not be read;
+  proven by `test/email.test.mjs` and the 7 Dec send. RAY-LOGIC.md §6d.
+
 - **28 Nov — the Azamara deadline stays the BWS date; the MLS parser reads
   Ray's real workbook.** Jonathan Alonzo checked the 23 Nov email on six
   ships (RAY-LOGIC.md §6c). Two dates were wrong on our side: Journey 30 Nov

@@ -427,7 +427,20 @@ console.log('ok - ship email: an order is never "more coming first" before itsel
   assert.ok(/More is coming on Tue 8 Dec first\. But you will have none for 8 days before that\. If you cannot wait, tell your Inventory Manager now\./.test(t),
     'a gap the order cannot close carries the action');
   const two = text({ ...f, arrive_first: { qty: 13, by: '2026-11-28', count: 2 } });
-  assert.ok(/13 more arriving by Sat 28 Nov/.test(two), 'several deliveries: their total, "by" the last');
+  assert.ok(/13 more arriving by Sat 28 Nov/.test(two), 'several deliveries without their lines: their total, "by" the last');
+  // EACH LANDING IS NAMED (1 Dec 2026). Journey TN619Y on the 30 Nov email read
+  // "7 more arriving by Mon 15 Feb"; Jonathan Alonzo: "Azamara Journey will
+  // receive 3 boxes on December 5, 2026 and the correct quantity on February 15,
+  // 2027 is 4 boxes." The total was right and the sentence was wrong.
+  const named = text({ ...f, arrive_first: { qty: 7, by: '2027-02-15', count: 2, lines: [{ date: '2026-12-05', qty: 3 }, { date: '2027-02-15', qty: 4 }] } });
+  assert.ok(/18 on board · 3 more arriving Sat 5 Dec, 4 more arriving Mon 15 Feb · you use 16 a month/.test(named), named.slice(0, 400));
+  assert.ok(!/7 more arriving by/.test(named), 'the cumulative "by" line is gone when the landings are known');
+  const three = text({ ...f, arrive_first: { qty: 9, by: '2027-02-15', count: 3, lines: [{ date: '2026-12-05', qty: 3 }, { date: '2027-01-10', qty: 2 }, { date: '2027-02-15', qty: 4 }] } });
+  assert.ok(/3 more arriving Sat 5 Dec, 2 more arriving Sun 10 Jan, 4 more arriving Mon 15 Feb/.test(three), three.slice(0, 400));
+  const many = text({ ...f, arrive_first: { qty: 10, by: '2027-02-15', count: 4, lines: [{ date: '2026-12-05', qty: 3 }, { date: '2026-12-20', qty: 1 }, { date: '2027-01-10', qty: 2 }, { date: '2027-02-15', qty: 4 }] } });
+  assert.ok(/10 more arriving in 4 deliveries, Sat 5 Dec to Mon 15 Feb/.test(many), many.slice(0, 400));
+  const one = text({ ...f, arrive_first: { qty: 8, by: '2026-11-14', count: 1, lines: [{ date: '2026-11-14', qty: 8 }] } });
+  assert.ok(/8 more arriving Sat 14 Nov · you use/.test(one), 'one landing reads as before');
   const none = text({ ...f, arrive_first: null });
   assert.ok(/18 on board · you use 16 a month/.test(none), 'nothing landing first: the line is as before');
   // A LATE LINE IS COUNTED BUT NOT "ARRIVING TODAY". Explorer, 13 Oct 2026: 12
