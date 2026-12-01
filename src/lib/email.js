@@ -13,7 +13,7 @@
 // fifteen competing letterheads happened once already.
 import { mastRows } from '../cims-mast.js';
 import { byFleetOrder } from './fleetStatus.js';
-import { byDueDate, isFloorModel } from './runway.js';
+import { byDueDate, deadlineOf, isFloorModel } from './runway.js';
 import { normShip } from './fleet.js';
 import { CREW_LINE, STATUS } from './scheduleStatus.js';
 // Ship names do not agree across sources ("Allure of the Seas" / "Allure");
@@ -66,6 +66,11 @@ const fmtDowFull = (isoDate) => (isoDate ? `${fmtDow(isoDate)} ${MONTHS[Number(i
 // is the due date of the order still open; the empty day moves into the text.
 const DUE_LABEL = 'DUE DATE';
 const ARRIVES_LABEL = 'ARRIVES';
+// AZAMARA HAS TWO DATES. Ray, 28 Nov 2026: "printer specialist must have their
+// orders on OBP by 11/30/2026" for a BWS date of 30 Dec; Miguel, 1 Dec: "this
+// is correct". The tile carries the day the order must be ON OBP; the BWS
+// warehouse date, which stays the last day, is in the sentence beside it.
+const PLACE_BY_LABEL = 'ON OBP BY';
 // NEVER "RUNS OUT" ON A TILE. Miguel, 16 Sep 2026: "never on these two tiles
 // run out, but always due date - that is the value I like." With no open order
 // the deadline is the day the email lands: the manual order has to be asked
@@ -135,14 +140,16 @@ function rowHtml(row, i) {
   const left = row.days_to_due;
   const what = row.state === 'MISSED'
     ? 'No order yet. The due date already passed.'
-    : `No order yet. Please order now. ${left <= 0 ? 'It is due today.' : left === 1 ? 'You have 1 day left.' : `You have ${left} days left.`}`;
+    : row.place_by
+      ? `No order yet. Put it on OBP by <strong>${fmtDowFull(row.place_by)}</strong>. The BWS warehouse date is <strong>${fmtDowFull(row.due_date)}</strong>.`
+      : `No order yet. Please order now. ${left <= 0 ? 'It is due today.' : left === 1 ? 'You have 1 day left.' : `You have ${left} days left.`}`;
   // THE DEADLINE LEADS. It used to be the third line, inside a sentence, after
   // the ship name and a restatement of what the reader could already see from
   // the colour. The date block is now the first thing in the row and carries
   // the row's colour, so "when" and "how urgent" are one object.
   return `<tr><td bgcolor="${zb}" style="background:${zb};border-left:4px solid ${fg};padding:0;border-bottom:1px solid ${BORDER};">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-      ${dateBlock(row.due_date, fg, bg, DUE_LABEL)}
+      ${row.place_by && row.state !== 'MISSED' ? dateBlock(row.place_by, fg, bg, PLACE_BY_LABEL) : dateBlock(row.due_date, fg, bg, DUE_LABEL)}
       ${dateBlock(row.loading_delivery_date, INK, INK_BG, ARRIVES_LABEL)}
       <td style="padding:10px 12px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -516,7 +523,7 @@ function arriveFirst(f) {
   return parts.length ? ` &middot; ${parts.join(' &middot; ')}` : '';
 }
 
-function addLine(f, fg) {
+function addLine(f, fg, today) {
   const big = (n) => `<span style="font-family:${FH};font-size:20px;font-weight:700;color:${fg};">${n}</span>`;
   const dry = dryUntil(f);
   // NEVER SAY "ENOUGH UNTIL" AND "YOU WILL HAVE NONE" IN THE SAME BOX.
@@ -569,7 +576,13 @@ function addLine(f, fg) {
   // immediately" - this sentence is that trigger, and adding to the order
   // cannot close a gap that ends before the order lands.
   else after = `More is coming on <strong>${fmtDowFull(dry.date)}</strong> first. But you will have none for ${redDays(dry.days)} before that. If you cannot wait, tell your Inventory Manager now.`;
-  const order = `the order due <strong>${fmtDowFull(f.order_due)}</strong>`;
+  const order = f.order_place_by
+    ? `the order on OBP by <strong>${fmtDowFull(f.order_place_by)}</strong> (BWS date <strong>${fmtDowFull(f.order_due)}</strong>)`
+    : `the order due <strong>${fmtDowFull(f.order_due)}</strong>`;
+  // The on-OBP date is past but the BWS date is not: the order can still be
+  // raised, today. Ray's month is the safety margin, the BWS date the last day.
+  const placeLate = f.order_place_by && today && f.order_place_by < today
+    ? ' The on-OBP date has passed. Put it on today.' : '';
   let head;
   if (f.add_qty == null) head = `Add it to ${order}. Look in your statistics file for the number.`;
   // "ALREADY HAS ENOUGH" BESIDE "YOU WILL HAVE NONE" IS A CONTRADICTION.
@@ -580,7 +593,7 @@ function addLine(f, fg) {
     ? `Nothing to add to ${order}.`
     : `${order[0].toUpperCase()}${order.slice(1)} already has enough. Add nothing.`;
   else head = `Add ${big(f.add_qty)} to ${order}.`;
-  return `<div style="font-family:${FB};font-size:13px;color:${BODY};padding-top:5px;">${head} ${after}</div>${why}`;
+  return `<div style="font-family:${FB};font-size:13px;color:${BODY};padding-top:5px;">${head}${placeLate} ${after}</div>${why}`;
 }
 
 function runsOutHtml(findings, forShip, shipName, today) {
@@ -595,9 +608,14 @@ function runsOutHtml(findings, forShip, shipName, today) {
     // BELOW IT. RED when there is no open order to add a line to (the only
     // route is a manual order) or the open order is due within the week.
     // AMBER when a line can still be added in time.
+    // Azamara rows are judged on the day the order must be ON OBP (a month
+    // before the BWS date); past it, the row is LATE even though the BWS date,
+    // the last day, is still ahead - the sentence says the order can still go on.
+    const deadline = deadlineOf(f) || null;
     const [fg, bg, label] = !f.order_due
       ? [RED, RED_BG, f.has_schedule ? 'NO ORDER' : 'NO SCHEDULE']
-      : (soon(f.order_due) ? [RED, RED_BG, 'DUE THIS WEEK'] : [AMBER, AMBER_BG, 'ADD TO ORDER']);
+      : f.order_place_by && today && f.order_place_by < today ? [RED, RED_BG, 'LATE']
+        : (soon(deadline) ? [RED, RED_BG, 'DUE THIS WEEK'] : [AMBER, AMBER_BG, 'ADD TO ORDER']);
     // The ship name is redundant on a ship's own email, and repeating it on
     // every row is the kind of noise that makes a page feel long.
     const who = forShip ? esc(f.item) : `${esc(f.ship)} &middot; ${esc(f.item)}`;
@@ -606,7 +624,7 @@ function runsOutHtml(findings, forShip, shipName, today) {
     // day it runs out lives in the text, not on the tile. Tile two is the day
     // that order (or, failing one, the container on its way) is aboard.
     const tiles = f.order_due
-      ? dateBlock(f.order_due, fg, bg, DUE_LABEL) + dateBlock(f.order_lands, INK, INK_BG, ARRIVES_LABEL)
+      ? dateBlock(deadline, fg, bg, f.order_place_by ? PLACE_BY_LABEL : DUE_LABEL) + dateBlock(f.order_lands, INK, INK_BG, ARRIVES_LABEL)
       : dateBlock(today, fg, bg, DUE_LABEL) + (f.next_loading ? dateBlock(f.next_loading, INK, INK_BG, ARRIVES_LABEL) : '');
     return `<tr><td bgcolor="${zb}" style="background:${zb};padding:0;border-bottom:1px solid ${BORDER};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -618,7 +636,7 @@ ${tiles}
   </tr></table>
   <div style="font-family:${FB};font-size:12px;color:${BODY};padding-top:3px;"><strong>${f.on_hand}</strong> on board${arriveFirst(f)} &middot; you use <strong>${shownRate(f)}</strong> a month &middot; empty by <strong>${fmtDowFull(f.stockout)}</strong></div>
   ${rateBasis(f)}
-  ${addLine(f, fg)}
+  ${addLine(f, fg, today)}
 </td></tr></table>
 </td></tr>`;
   }).join('');
@@ -626,7 +644,7 @@ ${tiles}
   return `
 <tr><td style="padding:24px 22px 0;">
 <div style="font-family:${FH};font-size:13px;font-weight:600;color:${NAVY};padding:0 4px 3px;">${title}</div>
-<div style="font-family:${FB};font-size:11px;color:${SLATE};padding:0 4px 10px;">DUE DATE is the last day you can add to the order. ARRIVES is the day it comes on board. If you miss the due date, you wait for the next order.</div>
+<div style="font-family:${FB};font-size:11px;color:${SLATE};padding:0 4px 10px;">DUE DATE is the last day you can add to the order. ARRIVES is the day it comes on board. If you miss the due date, you wait for the next order.${list.some((f) => f.order_place_by) ? ' ON OBP BY (Azamara) is the day your order must be on OBP: one month before the BWS warehouse date.' : ''}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;border:1px solid ${BORDER};">${rows}</table>
 </td></tr>`;
 }

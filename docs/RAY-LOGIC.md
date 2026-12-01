@@ -43,6 +43,7 @@ figure has netted out since 16 Nov (§4.2). He reads the
 | ~~Usage = last month's consumption~~ (superseded 17 Nov) (paper, radiant, print-shop toner) | "the usage used was from last month, then the statistics shows what is expected to be ordered in the coming months. subject to change based on actual consumption." | 12 Oct | `runwayDb.js` `RATE`; email "we plan on last month" |
 | A zero month → plan on the average | "correct" (Q3, Quest WX-103: 2, 2, then 0) | 13 Oct | `RATE` = `COALESCE(NULLIF(lastm,0), avg)` |
 | Floor-model toner and waste bottles plan on six months | asked whether TN324, TN514, TNP75, TNP79, TN-328 and WX-103 should plan on the 6-month average while paper and C4070 toner stay on last month: "yes. six month average would work better for the floor models toners." | 22 Oct | `runwayDb.js` six-month window (`FLOOR_MODEL_MONTHS`, `isFloorModel`); email "we plan on the 6-month average"; falls back to last month without seven month-end counts |
+| Azamara orders go ON OBP one calendar month before the BWS date; the BWS date stays the last day | "Correct, if the order needs to be delivered at BWS on 12/30/2026, printer specialist must have their orders on OBP by 11/30/2026.. this helps incase schedules are moved to earlier delivery without notice" (28 Nov); Miguel 1 Dec: "1 month ahead, from delivery to BWS, this is correct" | 1 Dec | `due.js placeByOf`; email tile ON OBP BY, sentence "(BWS date …)"; Brain recbqObegomvKbcEN |
 | OBP's usage figure over our computed one | the September export, one sheet per ship | 14 Oct | `weekly_obp_consumption`; email "(OBP)" only on a `ray-export` row, never on our `computed` fallback (13 Nov) |
 | Stock sent to another ship is not usage | 16 Nov spot check, Infinity TN619C: "Incorrect consumption. Ship uses between 7-8 toners" (we said 11; 4 went to Eclipse, "transfer from infinity") | 16 Nov | `transfers.js`; `runwayDb.js` `xfer` CTE (monthly figures, average, six months); `tools/computed-month.mjs` |
 | A negative month is read together with the month before it | his 9 Nov table: Infinity yellow "usage is not 12, is 7" (Sep 16, Oct −1 → 7.5) | 13 Nov | `runwayDb.js` `used` CTE; email "8 a month over Sep and Oct, read together" |
@@ -289,8 +290,8 @@ recdpADMN0vRQCUku):
 - Pursuit: recount all toner and paper, correct OBP (§6b).
 - October usage export, all three brands (night check 16 flags it).
 - Current Azamara MLS to azamara@cims.work; dates for its five month-only rows (§6c).
-- Legend RLE261220006: OBP 26 Nov or the schedule file's 29 Nov (§6c).
-- Jonathan's "1 month before the due date" for Azamara: his rule or not.
+- ~~Legend RLE261220006: OBP 26 Nov or the schedule file's 29 Nov (§6c).~~ Settled 1 Dec: 29 Nov; OBP's date is the CT date.
+- ~~Jonathan's "1 month before the due date" for Azamara: his rule or not.~~ Ray 28 Nov and Miguel 1 Dec: it is; built in the email 1 Dec (§2).
 - The handover count rule Miguel set on 16 Nov (§6b): acknowledged or not.
 
 Answered 22 Oct: floor-model toner on six months (§5.5, built); his month
@@ -361,7 +362,7 @@ recMUx5oo55U0nC2i.
 |---|---|---|
 | Pursuit, Onward, Quest, Vision | all correct | nothing to change |
 | Journey | "November 30 in CIMS, MLS shows November 23" | **he was right.** Ray's current MLS has BWS 23 Nov for the 15 Feb Montevideo loading (PO JRHOPO09413). Ours is the 16 Sep copy: the 27 Oct send was refused, fixed in #57, never resent. Same cause: Onward's next two loadings are missing (due 15 Jan 2027 for Barcelona 12 Mar; due 1 Feb for Athens 24 Apr) |
-| Legend | "due date of November 29 is incorrect. In OBP, the due date is November 26" | **right on the fact.** OBP's alert says DUE 11/26 for RLE261220006 (§4.17); Legend's Ordering Schedule file on file says ORDER DUE DATE 29 Nov. HON shows the same container with CT 26 Nov (`ctBy` = due − 3), equal to OBP's due. Not a fleet offset: Vision's schedule (25 Nov) matches OBP. Asked of Ray which holds |
+| Legend | "due date of November 29 is incorrect. In OBP, the due date is November 26" | **right on the fact.** OBP's alert says DUE 11/26 for RLE261220006 (§4.17); Legend's Ordering Schedule file on file says ORDER DUE DATE 29 Nov. HON shows the same container with CT 26 Nov (`ctBy` = due − 3), equal to OBP's due. Not a fleet offset: Vision's schedule (25 Nov) matches OBP. Asked of Ray which holds. **Miguel, 1 Dec: 29 Nov stands.** OBP's 26 Nov is the CT date (due − 3; `must_be_in_ct_by`), not a second due date |
 | Azamara, all | "orders must be placed 1 month prior to the due date" | **a source exists; this row first said none did.** The crew training curriculum (Brain cabinet recNE9AqeSCwTSUTG) teaches "Put your order on OBP one month before the BWS date, so shoreside can review it", from the inventory KB (Nov 2025), marked "Ray to confirm the one-month lead is current". BWS = the deadline to reach the warehouse; one month earlier = when to place the order for review. **Miguel, 28 Nov: "Until Ray confirms it, the email keeps the BWS date as the deadline."** If Ray confirms the lead, the email warns Azamara a month late and needs a "put on OBP by" date. No code change yet (Brain recuPV4gFWj5G0HcS) |
 
 Found while checking, fixed in PR #67 (§4.18): on Ray's real workbook the

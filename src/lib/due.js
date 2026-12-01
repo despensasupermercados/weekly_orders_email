@@ -24,6 +24,27 @@
 export const WINDOW_DAYS = 7;
 export const MAX_GAP_DAYS = 35;
 
+// THE AZAMARA PLACE-BY DATE. Ray, 28 Nov 2026, asked whether Azamara orders
+// must be on OBP a month before the BWS date: "Correct, if the order needs to
+// be delivered at BWS on 12/30/2026, printer specialist must have their orders
+// on OBP by 11/30/2026.. this helps incase schedules are moved to earlier
+// delivery without notice." Miguel, 1 Dec 2026: "1 month ahead, from delivery
+// to BWS, this is correct." So an Azamara row carries two dates: the day the
+// order must be ON OBP (one calendar month before the BWS date, clamped to the
+// last day of that month: 30 Dec -> 30 Nov, 31 Mar -> 28 Feb) and the BWS
+// date, which stays the last day the order can reach the warehouse. Same
+// arithmetic as cims-hon's schedule.js placeByOf (PAYLOAD_VERSION 55).
+// Royal and Celebrity rows have no place-by date: their DUE DATE is the deadline.
+export const isAzamaraBws = (mot) => String(mot || '').trim().toUpperCase() === 'AZAMARA BWS';
+export function placeByOf(bws) {
+  if (!bws || !/^\d{4}-\d{2}-\d{2}$/.test(String(bws))) return null;
+  const [y, m, d] = String(bws).split('-').map(Number);
+  const idx = y * 12 + (m - 1) - 1;           // the month before, as a month index
+  const py = Math.floor(idx / 12), pm = (idx % 12) + 1;
+  const last = new Date(Date.UTC(py, pm, 0)).getUTCDate(); // last day of that month
+  return `${py}-${String(pm).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+
 // obp_intransit.eta is an EXCEL SERIAL IN A TEXT COLUMN ('46259'). Comparing it
 // as a string silently matches nothing and produces a confident wrong answer:
 // it cost a "76 lines short across 33 ships" report that was pure artefact.
@@ -193,6 +214,8 @@ export function classifyAll(rows, today) {
       out.push({
         ...r,
         state,
+        // Azamara: the day the order must be on OBP, a month before the BWS date.
+        place_by: azamara ? placeByOf(r.due_date) : null,
         // gapAtEntry, not the live `lastCovered`: an ORDERED row updates
         // lastCovered to its own loading date above, so reading it here
         // reported every ordered voyage as a zero-day gap from itself.

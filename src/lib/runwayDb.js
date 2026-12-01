@@ -7,6 +7,7 @@
 // wrong answer this email could give.
 
 import { inService } from './fleetStatus.js';
+import { isAzamaraBws, placeByOf } from './due.js';
 import { require_, columnsOf } from './schema.js';
 import { runsOutFirst, withQuantity, byDueDate, isFloorModel, FLOOR_MODEL_MONTHS } from './runway.js';
 import { obpSource, CSV_CONSUMPTION, CSV_ORDERS } from './obpSource.js';
@@ -277,7 +278,7 @@ export async function fleetRunway(hon, today, opts = {}) {
     -- or missed, so this is the earliest due date on or after today, and the
     -- date that order is on board. Same eligibility as due.js.
     open_order AS (
-      SELECT ship, due_date, loading_delivery_date, ${hasPort ? 's.loading_port' : 'NULL'} loading_port,
+      SELECT ship, due_date, loading_delivery_date, ${hasPort ? 's.loading_port' : 'NULL'} loading_port, s.mot mot,
              ROW_NUMBER() OVER (PARTITION BY ship ORDER BY due_date, loading_delivery_date) rn
         FROM schedule_order s
        WHERE ${eligible('s')}
@@ -320,6 +321,7 @@ export async function fleetRunway(hon, today, opts = {}) {
            o.due_date order_due,
            o.loading_delivery_date order_lands,
            o.loading_port order_port,
+           o.mot order_mot,
            -- where the ship loads next: a long-haul port there makes this the
            -- last order before it leaves, which takes the +4 (tonerSpare)
            ${hasPort ? `(SELECT s.loading_port FROM schedule_order s
@@ -461,6 +463,9 @@ export async function fleetRunway(hon, today, opts = {}) {
         brand: r.brand,
         parQty: r.par_qty == null ? null : Number(r.par_qty),
         due: r.order_due || null,
+        // Azamara (mot AZAMARA BWS): the order must be ON OBP a month before the
+        // BWS date (due.js placeByOf). The BWS date stays the last day.
+        placeBy: isAzamaraBws(r.order_mot) ? placeByOf(r.order_due) : null,
         lands: r.order_lands || null,
         until: r.order_until || null,
         port: r.order_port || null,

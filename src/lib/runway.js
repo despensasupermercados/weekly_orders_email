@@ -434,7 +434,7 @@ export function orderQuantity({ item, brand, rate, inTransit = 0, cycleDays = MO
 //   today, arrivals - to project what is still aboard the day the order lands.
 //   port, nextPort - where that order loads and where the next one does; they
 //                  set the print-shop toner spare (tonerSpare).
-export function withQuantity(finding, { brand, parQty, due = null, lands = null, until = null, coming = 0, today = null, arrivals = [], port = null, nextPort = null }) {
+export function withQuantity(finding, { brand, parQty, due = null, lands = null, until = null, coming = 0, today = null, arrivals = [], port = null, nextPort = null, placeBy = null }) {
   if (!finding) return finding;
   const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
   const cycleDays = lands && until && until > lands ? daysBetween(lands, until) : MONTH_DAYS;
@@ -449,6 +449,8 @@ export function withQuantity(finding, { brand, parQty, due = null, lands = null,
   return {
     ...finding,
     order_due: due || null,
+    // Azamara: the day the order must be on OBP (a month before the BWS date).
+    order_place_by: placeBy || null,
     order_lands: lands || null,
     on_order: Number(coming) || 0,
     cover_to: lands && until && until > lands ? until : null,
@@ -462,8 +464,9 @@ export function withQuantity(finding, { brand, parQty, due = null, lands = null,
 // the due date on these emails." No open order (nothing to add to, a manual
 // order to ask for today) sorts first; then the earliest due date; then the
 // day the item runs dry; then ship and item so the order is stable.
+export const deadlineOf = (f) => f.order_place_by || f.order_due || '';
 export function byDueDate(a, b) {
-  const da = a.order_due || '', db = b.order_due || '';
+  const da = deadlineOf(a), db = deadlineOf(b);
   if (da !== db) return da < db ? -1 : 1;
   const sa = a.stockout || '', sb = b.stockout || '';
   if (sa !== sb) return sa < sb ? -1 : 1;
