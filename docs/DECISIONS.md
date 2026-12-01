@@ -7,6 +7,37 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **1 Dec — Miguel's three rulings: the Azamara place-by date goes into the
+  email; Legend's 29 Nov stands; the usage rule stays as built on 17 Nov.**
+  1. **Azamara rows carry the day the order must be ON OBP.** Ray, 28 Nov:
+     "Correct, if the order needs to be delivered at BWS on 12/30/2026,
+     printer specialist must have their orders on OBP by 11/30/2026.. this
+     helps incase schedules are moved to earlier delivery without notice."
+     cims-hon built it the same day (PAYLOAD_VERSION 55, display only); the
+     email had kept the BWS date alone pending Miguel. Miguel, 1 Dec: "1 month
+     ahead, from delivery to BWS, this is correct." Built: `due.js placeByOf`
+     (one calendar month before the BWS date, clamped to that month's last
+     day: 30 Dec → 30 Nov, 31 Mar → 28 Feb), `isAzamaraBws`; the open order's
+     MOT travels through `runwayDb.js` to `order_place_by` on the finding and
+     `place_by` on voyage rows. The email's first tile reads ON OBP BY with
+     that date on Azamara rows (DUE DATE elsewhere), the badge and the sort
+     key on it ("DUE THIS WEEK" a month before the warehouse date; LATE once
+     it has passed, with "The on-OBP date has passed. Put it on today."), the
+     sentence carries both dates ("Add 8 to the order on OBP by Sat 5 Dec (BWS
+     date Tue 5 Jan)"), and the key explains the label only when an Azamara
+     row is on the page. THE BWS DATE STAYS THE LAST DAY: eligibility of the
+     open order (`due_date >= today`) is unchanged, so a row past its on-OBP
+     date is still listed and still addable. Published rule
+     `order_timing/azamara_place_by`. `test/azamaraPlaceBy.test.mjs`. Not
+     replayed on D1 (connector refused in this session); first live run 7 Dec.
+  2. **Legend: the schedule file's 29 Nov is right.** OBP's alert showed
+     26 Nov for the same order. That is the CT date, three days before the
+     due date (the MLS ingest writes `must_be_in_ct_by = due − 3`; HON's
+     `ctBy` is the same), not a second due date. No code change: the email
+     already reads the schedule file. OBP's alert is not a due-date source.
+  3. **Usage = the higher of last month and the 3-month average** (17 Nov,
+     PR #65) restated by Miguel on 1 Dec. No change.
+
 - **1 Dec — several landings before the empty date are named one by one,
   not summed under "by".** Jonathan Alonzo checked the 30 Nov email (Miguel:
   "Pick 5 of them and spot check them") on Quest, Journey and Vision, line by
