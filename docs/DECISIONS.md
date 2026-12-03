@@ -673,6 +673,29 @@ Read the live log before the code, then the code with a fault injected.
 
 ## Backlog — not built, on purpose
 
+- **Found 3 Dec, not built: the night check calls a ship "none on board" for a
+  loading weeks away while stock lands before it.** Vision, 3 Dec: the 13 Jan
+  loading was a critical "toner ordered for cyan, magenta, yellow but not
+  black - none on board" with 18 black landing 16 Dec and 2 on 2 Jan. Jonathan
+  Alonzo marked it incorrect the same day; the 2 Dec critical beside it was
+  correct. `analyseOrder` tests `on_hand <= 0` on today's snapshot and
+  `quantityFindings` reads only the in-transit lines landing ON the loading
+  date. Reproduced by running `analyseOrder` on Vision's rows: both sentences
+  word for word. It is the Navigator fault of September ("magenta 2 + 35 in
+  transit, called none on board"); the 22 Sep rewrite read the shelf and left
+  inbound stock out. The rule that matches all three of his verdicts: critical
+  only when `on_hand <= 0` AND nothing of that colour lands on or before the
+  loading date. **The critical went quiet on its own the next night** (on-hand
+  back to 1; `on_hand > 0` raises nothing), which is not a fix. Rows, the
+  reproduction, the test to write and what not to conclude:
+  `docs/vision-night-check-2026-12-03.md`. Needs Miguel's yes.
+- **3 Dec — a third ship for the open toner-quantity question (Ray's, see
+  RAY-LOGIC.md "Our print-shop toner quantity").** Vision black: Monday 30 Nov
+  said "Add 6" to the order landing 13 Jan (3 used in 18 days + 3 spare); the
+  ship placed none and the January order review left it at none, with about
+  14 aboard that day. Freedom and Spectrum were the first two. On this one
+  line the night check said critical, the Monday email said add 6 and the
+  reviewer said zero.
 - **BUILT 13 Nov (see the 13 Nov entry): a negative month is now read with
   the month before it.** Kept for the record: **The average drops a negative
   month and keeps its inflated neighbour (found 19 Oct).** A receipt booked in one month and counted on the shelf in
