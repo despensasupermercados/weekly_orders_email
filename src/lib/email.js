@@ -581,8 +581,11 @@ function addLine(f, fg, today) {
     : `the order due <strong>${fmtDowFull(f.order_due)}</strong>`;
   // The on-OBP date is past but the BWS date is not: the order can still be
   // raised, today. Ray's month is the safety margin, the BWS date the last day.
+  // "Nothing to add" and "put it on today" cannot share a sentence (7 Dec
+  // 2026, Pursuit TNP75 and 11x17): when there is nothing to add, say only
+  // that the date has passed.
   const placeLate = f.order_place_by && today && f.order_place_by < today
-    ? ' The on-OBP date has passed. Put it on today.' : '';
+    ? (f.add_qty === 0 ? ' The on-OBP date has passed.' : ' The on-OBP date has passed. Put it on today.') : '';
   let head;
   if (f.add_qty == null) head = `Add it to ${order}. Look in your statistics file for the number.`;
   // "ALREADY HAS ENOUGH" BESIDE "YOU WILL HAVE NONE" IS A CONTRADICTION.

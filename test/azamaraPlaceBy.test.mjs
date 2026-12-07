@@ -95,6 +95,10 @@ const tl = text([jf], 'Journey', '2026-12-10');
 // The badge sits right after the item name; the key's own "LATE the date passed" must not satisfy this.
 assert.ok(/TN619Y YELLOW TONER LATE /.test(tl) && !/TN619Y YELLOW TONER DUE THIS WEEK/.test(tl), `the badge is LATE: ${tl.slice(tl.indexOf('TN619Y'), tl.indexOf('TN619Y') + 60)}`);
 assert.ok(/The on-OBP date has passed\. Put it on today\./.test(tl), tl.slice(tl.indexOf('ON OBP'), tl.indexOf('ON OBP') + 400));
+// Nothing to add and the date past (Pursuit TNP75, 7 Dec 2026): no "put it on today".
+const tz = text([{ ...jf, add_qty: 0 }], 'Journey', '2026-12-10');
+assert.ok(/Nothing to add to the order on OBP by Sat 5 Dec \(BWS date Tue 5 Jan ?\)\. The on-OBP date has passed\. (?!Put it on today)/.test(tz), tz.slice(tz.indexOf('Nothing'), tz.indexOf('Nothing') + 200));
+assert.ok(!/Put it on today/.test(tz));
 assert.ok(/TN619Y YELLOW TONER DUE THIS WEEK /.test(tj), 'and before the place-by date it is DUE THIS WEEK');
 // A fleet list with no Azamara row does not explain a label it does not use.
 const fleetNoAz = renderWeekly([], [], today, { gaps: [], deliveries: [], schedules: [], checked: ['Vision'], runsOut: [vf] }).replace(/<[^>]+>/g, ' ');

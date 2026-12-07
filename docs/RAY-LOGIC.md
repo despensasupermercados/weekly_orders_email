@@ -406,6 +406,22 @@ monthly use, next delivery and quantity.
 Lesson kept: a reader takes "N more arriving by <date>" as one delivery on
 that date. When the figure is a sum, print the parts.
 
+## 6e. Jonathan Alonzo's check of the 7 Dec 2026 email (six ships, 7 Dec)
+
+The first send with the Azamara ON OBP BY date (§2, PR #71) and the named
+landings (PR #70). Jonathan, same day: "Reviewed all 6 ships and their due
+dates. Azamara Ships: Now reflecting the correct order date (set to 1 month
+before the due date). Discrepancy Count: Only 1 ship has an incorrect date."
+
+| Ship | Jonathan | What the data says |
+|---|---|---|
+| Azamara, all | on-OBP date "set to 1 month before the due date": correct | the rule is live and read as intended |
+| Pursuit | "Due Date (November 18, 2026) and BWS Date (Fri, December 18, 2026) … the MLS record … lists the correct BWS date as December 19, 2026"; arrival 31 Mar and quantity on board correct | **right on the fact.** Our row is from the 16 Sep MLS copy; the current file (with Ray) says 19 Dec. A one-day shift that moves the on-OBP date to 19 Nov. Nothing to code: the fix is the file |
+
+Lesson kept: the same stale file that put Journey a week out on 23 Nov puts
+Pursuit a day out on 7 Dec. Until Ray's current MLS is loaded, every
+Azamara date in the email is a 16 Sep date.
+
 ## 7. How to work with Ray (standing rules, learned the hard way)
 
 - Nothing goes to Ray that our own data can answer (Brain recZfDnmkCrqfODd3).
