@@ -21,9 +21,16 @@ connector. Newest at the top of each list. Dates are 2026.
   Jonathan Alonzo, same day: "Azamara Ships: Now reflecting the correct
   order date (set to 1 month before the due date). Discrepancy Count: Only 1
   ship has an incorrect date." Pursuit: our BWS 18 Dec (so ON OBP BY 18 Nov)
-  against the MLS's 19 Dec. Our MLS is still the 16 Sep copy; the current
-  file is with Ray (Miguel 1 Dec: "we work with what we have"). Not a code
-  change. One wording fault seen live and fixed: "Nothing to add to the
+  against the MLS's 19 Dec. CORRECTION TO THE 1 DEC ENTRIES BELOW: our MLS
+  is NOT the 16 Sep copy any more. Ray resent "Azamara MLS 2025.xlsx" and
+  the ingest wrote it on 28 Nov 22:22 UTC (sheet "2026", 155 rows, 12 with
+  no PO, 5 month-only rows named and not written): the first live run of
+  PR #67's parser, and the night check's mail_route critical cleared with it
+  (0 critical on 7 Dec). Pursuit's row PRHOPO09485 (Busan, loading 31 Mar,
+  po_state raised) carries BWS 18 Dec from that file; Jonathan reads 19 Dec
+  in the MLS he has, so Ray's workbook has moved by a day since 28 Nov, or
+  Jonathan reads a later version. Not a code change: Ray resends, the
+  ingest replaces the set. One wording fault seen live and fixed: "Nothing to add to the
   order … The on-OBP date has passed. Put it on today." on Pursuit TNP75 and
   11x17; with nothing to add the line now stops at "has passed".
   RAY-LOGIC.md §6e.
