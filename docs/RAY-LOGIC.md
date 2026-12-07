@@ -289,7 +289,7 @@ Open as of 28 Nov (from Miguel's sent emails of 16 and 28 Nov; Brain
 recdpADMN0vRQCUku):
 - Pursuit: recount all toner and paper, correct OBP (§6b).
 - October usage export, all three brands (night check 16 flags it).
-- Current Azamara MLS to azamara@cims.work; dates for its five month-only rows (§6c).
+- ~~Current Azamara MLS to azamara@cims.work~~ (received and written 28 Nov 22:22 UTC; re-send on a cadence, it drifts: Pursuit 18 → 19 Dec by 7 Dec); dates for its five month-only rows (§6c, still open).
 - ~~Legend RLE261220006: OBP 26 Nov or the schedule file's 29 Nov (§6c).~~ Settled 1 Dec: 29 Nov; OBP's date is the CT date.
 - ~~Jonathan's "1 month before the due date" for Azamara: his rule or not.~~ Ray 28 Nov and Miguel 1 Dec: it is; built in the email 1 Dec (§2).
 - The handover count rule Miguel set on 16 Nov (§6b): acknowledged or not.
@@ -416,11 +416,12 @@ before the due date). Discrepancy Count: Only 1 ship has an incorrect date."
 | Ship | Jonathan | What the data says |
 |---|---|---|
 | Azamara, all | on-OBP date "set to 1 month before the due date": correct | the rule is live and read as intended |
-| Pursuit | "Due Date (November 18, 2026) and BWS Date (Fri, December 18, 2026) … the MLS record … lists the correct BWS date as December 19, 2026"; arrival 31 Mar and quantity on board correct | **right on the fact.** Our row is from the 16 Sep MLS copy; the current file (with Ray) says 19 Dec. A one-day shift that moves the on-OBP date to 19 Nov. Nothing to code: the fix is the file |
+| Pursuit | "Due Date (November 18, 2026) and BWS Date (Fri, December 18, 2026) … the MLS record … lists the correct BWS date as December 19, 2026"; arrival 31 Mar and quantity on board correct | **a one-day difference between two versions of Ray's own file.** Our row (PRHOPO09485, Busan, loading 31 Mar, po_state raised) is from the MLS Ray resent on 28 Nov, written by the ingest at 22:22 UTC that day (sheet "2026", 155 rows; §4.18). The MLS Jonathan reads says 19 Dec, so the workbook has moved since, or he reads a later version. On-OBP date 18 Nov vs 19 Nov. Nothing to code: Ray resends, the ingest replaces the set |
 
-Lesson kept: the same stale file that put Journey a week out on 23 Nov puts
-Pursuit a day out on 7 Dec. Until Ray's current MLS is loaded, every
-Azamara date in the email is a 16 Sep date.
+Lesson kept: the MLS is a living sheet. The 28 Nov load ended the 16 Sep
+staleness that put Journey a week out on 23 Nov; a day's drift a week later
+says the file needs re-sending on a cadence, not once. The §6c line "ours is
+the 16 Sep copy" was true on 25 Nov and false from 28 Nov 22:22.
 
 ## 7. How to work with Ray (standing rules, learned the hard way)
 
