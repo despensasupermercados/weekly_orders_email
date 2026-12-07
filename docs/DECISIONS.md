@@ -7,6 +7,27 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **7 Dec — #70 and #71 proven live; Jonathan's check; one wording fix.**
+  The 7 Dec send (12:00 UTC, "27 to fix, 8 of 8 ships mailed": 24 running
+  out, 1 to check, 2 with no schedule, 40 of 48 ships ok) carried both:
+  Azamara rows lead with ON OBP BY (Quest 8 Nov, Pursuit 18 Nov, Journey
+  5 Dec, Onward 15 Dec), the key explains the label, the sentence reads "Add
+  10 to the order on OBP by Wed 18 Nov (BWS date Fri 18 Dec)"; several
+  landings are named one by one ("25 more arriving Sat 19 Dec, 5 more
+  arriving Wed 20 Jan"); Liberty's waste box reads "Add 12 · a waste box
+  order is 12 pieces", the first live "Add 12" since PR #57. 14 rows LATE,
+  all Azamara rows whose on-OBP date had passed; 1 DUE THIS WEEK (Wonder
+  paper); 9 ADD TO ORDER. No "(OBP)" tag, no "you use 0 a month".
+  Jonathan Alonzo, same day: "Azamara Ships: Now reflecting the correct
+  order date (set to 1 month before the due date). Discrepancy Count: Only 1
+  ship has an incorrect date." Pursuit: our BWS 18 Dec (so ON OBP BY 18 Nov)
+  against the MLS's 19 Dec. Our MLS is still the 16 Sep copy; the current
+  file is with Ray (Miguel 1 Dec: "we work with what we have"). Not a code
+  change. One wording fault seen live and fixed: "Nothing to add to the
+  order … The on-OBP date has passed. Put it on today." on Pursuit TNP75 and
+  11x17; with nothing to add the line now stops at "has passed".
+  RAY-LOGIC.md §6e.
+
 - **1 Dec — Miguel's three rulings: the Azamara place-by date goes into the
   email; Legend's 29 Nov stands; the usage rule stays as built on 17 Nov.**
   1. **Azamara rows carry the day the order must be ON OBP.** Ray, 28 Nov:
