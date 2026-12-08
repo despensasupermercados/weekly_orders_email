@@ -116,7 +116,10 @@ connector. Newest at the top of each list. Dates are 2026.
   Miguel, sent 28 Nov: "Until
   Ray confirms it, the email keeps the BWS date as the deadline." Do not
   move the Azamara deadline, or add a "put on OBP by" date, without Ray's
-  answer on file.
+  answer on file. (Overtaken: Ray confirmed the lead on 28 Nov, Miguel
+  on 1 Dec, and #71 built the on-OBP date; the MLS was resent and written
+  28 Nov 22:22 UTC, so "our MLS is the 16 Sep copy" held only until then;
+  Legend settled 1 Dec, 29 Nov due, OBP's 26 Nov is the CT date.)
   PR #67 (squash 5c5cc26): `src/lib/azamaraMls.js` gives each sheet its own
   header, allows a two-row header, keeps only the sheet whose loadings run
   latest, skips rows marked cancelled, and returns `.sheet`,
