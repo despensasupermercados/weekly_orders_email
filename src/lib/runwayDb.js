@@ -275,8 +275,10 @@ export async function fleetRunway(hon, today, opts = {}) {
         FROM transit WHERE land >= ?4 GROUP BY ship, part_number
     ),
     -- THE ORDER STILL OPEN. Ray Q21: after the due date the order is processed
-    -- or missed, so this is the earliest due date on or after today, and the
-    -- date that order is on board. Same eligibility as due.js.
+    -- or missed. This is the one with the earliest due date on or after today,
+    -- and the date that order is on board. Same eligibility as due.js. An open
+    -- order due later but landing sooner (Azamara) is tried per item in JS
+    -- before this one: see openBy.
     open_order AS (
       SELECT ship, due_date, loading_delivery_date, ${hasPort ? 's.loading_port' : 'NULL'} loading_port, s.mot mot,
              ROW_NUMBER() OVER (PARTITION BY ship ORDER BY due_date, loading_delivery_date) rn
@@ -350,6 +352,38 @@ export async function fleetRunway(hon, today, opts = {}) {
 
   const prevMonth = monthsBack(month, 1);
   const sixFrom = monthsBack(month, SIX_MONTHS + 1);
+
+  // EVERY ORDER STILL OPEN, NOT ONLY THE ONE DUE FIRST. The SQL above joins
+  // the order with the earliest due date (rn = 1). On Royal and Celebrity
+  // schedules due dates and loadings run in the same order, so that order is
+  // also the first to land. Azamara's do not: an MLS loading from Miami has a
+  // 7-day lead and one from Chile 64 days. Journey, 7 Dec 2026: the order due
+  // 5 Jan lands 10 Mar (San Antonio), the order due 7 Jan lands 14 Jan
+  // (Miami). The email pointed eight Journey rows at the 10 Mar order while
+  // the shelf ran empty on 3 Jan, and never named the order that lands in
+  // eleven days. So each item also looks at the open orders that land BEFORE
+  // the one due first (alternates below), and takes the first whose cycle
+  // holds its empty date. Orders that land after it stay silent, Ray's rule
+  // (13 and 27 Oct): that is the later order's business.
+  const openRows = ((await hon.prepare(`
+      SELECT o.ship, o.due_date, o.loading_delivery_date lands,
+             ${hasPort ? 'o.loading_port' : 'NULL'} port, o.mot mot,
+             (SELECT MIN(s.loading_delivery_date) FROM schedule_order s
+               WHERE s.ship = o.ship AND ${eligible('s')}
+                 AND s.loading_delivery_date > o.loading_delivery_date) until_date,
+             ${hasPort ? `(SELECT s.loading_port FROM schedule_order s
+               WHERE s.ship = o.ship AND ${eligible('s')}
+                 AND s.loading_delivery_date > o.loading_delivery_date
+               ORDER BY s.loading_delivery_date LIMIT 1)` : 'NULL'} next_port
+        FROM schedule_order o
+       WHERE ${eligible('o')}
+         AND o.due_date >= ?1
+         AND o.loading_delivery_date IS NOT NULL AND o.loading_delivery_date != ''`).bind(today).all()).results || []);
+  const openBy = new Map();
+  for (const o of openRows) {
+    if (!openBy.has(o.ship)) openBy.set(o.ship, []);
+    openBy.get(o.ship).push(o);
+  }
 
   // ARE LAST MONTH'S COUNTS ON FILE AT ALL? consumption_snapshot is cims-hon's
   // table and it writes a month after the month closes (September's row
@@ -426,18 +460,40 @@ export async function fleetRunway(hon, today, opts = {}) {
     if (r.on_hand == null || r.on_hand === '') { unread.push({ ship: r.ship, item: r.item }); continue; }
     const arrivals = String(r.all_landings || '').split(',').filter(Boolean)
       .map((triple) => { const [date, qty, eta] = triple.split('='); return { date, qty: Number(qty) || 0, eta: eta || date }; });
-    const f = runsOutFirst({
-      ship: r.ship,
-      item: r.item,
-      onHand: Number(r.on_hand),
-      rate: Number(r.rate) || 0,
-      arrivals,
-      today,
-      nextLoading: r.next_eta || null,
-      orderLands: r.order_lands || null,
-      orderUntil: r.order_until || null,
-      horizonDays: opts.horizonDays ?? HORIZON_DAYS,
-    });
+    // The order due first (the SQL's), and before it every open order that
+    // lands EARLIER than it, in landing order (see openBy above). The first
+    // whose cycle holds the empty date carries the item.
+    const current = {
+      due: r.order_due || null, lands: r.order_lands || null, until: r.order_until || null,
+      port: r.order_port || null, nextPort: r.order_next_port || null, mot: r.order_mot || null,
+      coming: Number(r.on_order) || 0,
+    };
+    const alternates = current.lands
+      ? (openBy.get(r.ship) || [])
+        .filter((o) => o.lands < current.lands && o.until_date)
+        .sort((a, b) => (a.lands < b.lands ? -1 : a.lands > b.lands ? 1 : a.due_date < b.due_date ? -1 : 1))
+        .map((o) => ({
+          due: o.due_date, lands: o.lands, until: o.until_date, port: o.port || null, nextPort: o.next_port || null, mot: o.mot,
+          coming: arrivals.filter((a) => a.date === o.lands).reduce((n, a) => n + a.qty, 0),
+        }))
+      : [];
+    let f = null;
+    let order = current;
+    for (const cand of [...alternates, current]) {
+      f = runsOutFirst({
+        ship: r.ship,
+        item: r.item,
+        onHand: Number(r.on_hand),
+        rate: Number(r.rate) || 0,
+        arrivals,
+        today,
+        nextLoading: r.next_eta || null,
+        orderLands: cand.lands,
+        orderUntil: cand.until,
+        horizonDays: opts.horizonDays ?? HORIZON_DAYS,
+      });
+      if (f) { order = cand; break; }
+    }
     if (f) findings.push({
       ...withQuantity({
         ...f,
@@ -462,15 +518,15 @@ export async function fleetRunway(hon, today, opts = {}) {
       }, {
         brand: r.brand,
         parQty: r.par_qty == null ? null : Number(r.par_qty),
-        due: r.order_due || null,
+        due: order.due,
         // Azamara (mot AZAMARA BWS): the order must be ON OBP a month before the
         // BWS date (due.js placeByOf). The BWS date stays the last day.
-        placeBy: isAzamaraBws(r.order_mot) ? placeByOf(r.order_due) : null,
-        lands: r.order_lands || null,
-        until: r.order_until || null,
-        port: r.order_port || null,
-        nextPort: r.order_next_port || null,
-        coming: Number(r.on_order) || 0,
+        placeBy: isAzamaraBws(order.mot) ? placeByOf(order.due) : null,
+        lands: order.lands,
+        until: order.until,
+        port: order.port,
+        nextPort: order.nextPort,
+        coming: order.coming,
         today,
         arrivals,
       }),
