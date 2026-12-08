@@ -699,6 +699,45 @@ Lesson for the list above: **production answered back on bug 1 within eleven
 days; bugs 2 to 4 were latent and only a re-read by execution found them.**
 Read the live log before the code, then the code with a fault injected.
 
+## Review of 8 Dec 2026 — three bugs, three wrong claims of mine
+
+Miguel, 8 Dec: "review the code and find bugs and fix them … also review your
+logic and correct where u are wrong." Each bug was shown on the 8 Dec replay
+(D1 dumps of 8 Dec) or a failing test before the fix; every guard was
+fault-injected.
+
+1. **The open order was the earliest DUE, not the one that lands first.**
+   Azamara Journey has two open orders: San Antonio (due 5 Jan, lands 10 Mar)
+   and Miami (due 7 Jan, lands 14 Jan). The email told the crew to put
+   11x17 and magenta on the San Antonio order, which arrives two months later,
+   and the crew would have run out first. Fix (`runwayDb.js`): every open
+   order that lands sooner than the earliest-due one is tried first; the item
+   goes on the first order whose landing comes before the stockout, and what
+   is already on that order counts against what to add.
+   Test `openOrderLandsFirst.test.mjs` (fails on the old code; 6 injections).
+2. **Azamara "no order yet" rows opened on the BWS date, not the on-OBP date.**
+   Since #71 the deadline is one month before BWS, but the 7-day DUE NOW window
+   still keyed on BWS, so the row turned up three weeks after the on-OBP date
+   had passed. Fix (`due.js`): the window keys on the on-OBP date; once it
+   passes the row reads LATE and says "Put it on OBP today"; MISSED still
+   means the BWS date is gone. The fleet list sorts on the same deadline.
+3. **My own #71 test for those rows was vacuous** (it passed whatever the
+   window did, because it only asserted inside an `if`). Rewritten strict;
+   it fails on the old window.
+
+Wrong claims of mine, corrected:
+- 1 and 7 Dec: "the Azamara MLS on file is still the 16 Sep copy." False —
+  Ray resent it 28 Nov and it was written that night (ingest_log). Withdrawn
+  in #74.
+- 7 Dec: Pursuit April order (PRHOPO09485), BWS 18 Dec here vs 19 Dec in
+  Jonathan's copy, called "sheet drift" without evidence. Checked 8 Dec
+  against Ray's 23 Nov workbook: the cell is Excel serial 46374 = **18 Dec
+  2026**, which is what the parser writes. The parser is right; the 19 Dec is
+  Jonathan's own figure, not a later sheet seen here. Ask, do not assume.
+- Not a bug, checked: `scheduleStatus.js` "last try" is the ship's last mail
+  on purpose; `spike.js` with a paired negative month moves the average by
+  about 0.1 case, never a line.
+
 ## Backlog — not built, on purpose
 
 - **Found 3 Dec, not built: the night check calls a ship "none on board" for a

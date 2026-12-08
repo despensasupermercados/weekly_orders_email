@@ -540,7 +540,8 @@ export async function runWatchdog(env, today, { repair = true } = {}) {
   }
 
   // ---- 16. Is last month's usage OBP's figure, or only ours? ----
-  // The email plans on last month's usage (Ray, 12 Oct 2026). OBP's figure,
+  // The email plans on the higher of last month and the 3-month average
+  // (since 17 Nov 2026; last month alone before that, Ray 12 Oct). OBP's figure,
   // from Ray's monthly export, nets everything OBP knows. Ours is the counts,
   // with transfers to other ships netted and nothing else (transfers.js).
   // Ray's October 2026 export never came: the 16 Nov email planned on our
