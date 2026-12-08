@@ -7,6 +7,28 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **8 Dec — review of my own 16-28 Nov code: one wrong reading, one weak
+  tie-break.** Miguel: "review the code and find bugs and fix them.. correct
+  your logic where wrong."
+  1. **Transfers booked under the sender were ignored** (`transfers.js`,
+     RAY-LOGIC.md §4.2). Four lines from 11 Nov to 2 Dec ("Transfer from
+     <own ship>", manual PO raised by the receiver) were read as "nobody's".
+     The counts show the line ship sent the stock and its receipts carry the
+     line: Liberty's November waste box planned on 6, true 2; Legend 5, true
+     7; Symphony two parts 2, true 0; Adventure black toner +2 high, Vision -1
+     low (November) and again Rhapsody/Vision in December. Now: 2 x qty off
+     the sender, qty back to the receiver, who is named by the PO's code as
+     measured on schedule_order voyage references (43 codes, each one ship).
+     No stored figure needed repair: no November row exists in
+     weekly_obp_consumption. cims-hon takes the same change (transfersOut.js).
+  2. **The MLS live-sheet tie went to the later sheet** (`azamaraMls.js`). A
+     partial copy after the live sheet with the same last loading would have
+     replaced the fleet's Azamara schedule with its subset. A tie now goes to
+     the sheet with more rows. Not seen live (28 Nov used "2026", 155 rows).
+  Tests: `test/transfersOut.test.mjs` (the real Liberty/Legend line, the old
+  "names itself" case now read as form B, a manual PO with the line's own code
+  is not form B, no voyage column says so), `test/mlsLiveSheet.test.mjs` (the
+  tie). Each fails on the old code.
 - **7 Dec — #70 and #71 proven live; Jonathan's check; one wording fix.**
   The 7 Dec send (12:00 UTC, "27 to fix, 8 of 8 ships mailed": 24 running
   out, 1 to check, 2 with no schedule, 40 of 48 ships ok) carried both:

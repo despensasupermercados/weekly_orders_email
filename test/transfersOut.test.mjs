@@ -19,12 +19,12 @@ const CYAN = 'A3VX430 / 99PRD67088';
 const today = '2026-11-16';
 const MONTHS = ['2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10'];
 
-function makeDb({ orders = true } = {}) {
+function makeDb({ orders = true, voyage = true } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(`
     CREATE TABLE consumption_snapshot (ship TEXT, part_number TEXT, month TEXT, on_hand REAL, receipts REAL);
     CREATE TABLE par (scope TEXT, ship TEXT, brand TEXT, part_number TEXT, description TEXT, category TEXT, model TEXT, par_qty REAL, sku TEXT, source TEXT);
-    CREATE TABLE schedule_order (id INTEGER PRIMARY KEY AUTOINCREMENT, ship TEXT, voyage TEXT, mot TEXT, loading_port TEXT, loading_delivery_date TEXT, due_date TEXT, source TEXT, po_number TEXT, po_state TEXT, date_changed INTEGER);
+    CREATE TABLE schedule_order (id INTEGER PRIMARY KEY AUTOINCREMENT, ship TEXT, ${voyage ? 'voyage TEXT,' : ''} mot TEXT, loading_port TEXT, loading_delivery_date TEXT, due_date TEXT, source TEXT, po_number TEXT, po_state TEXT, date_changed INTEGER);
     CREATE TABLE obp_inventory (ship TEXT, part_number TEXT, on_hand REAL, snapshot_date TEXT);
     CREATE TABLE obp_intransit (ship TEXT, part_number TEXT, eta TEXT, qty REAL, snapshot_date TEXT);
   `);
@@ -47,15 +47,20 @@ function makeDb({ orders = true } = {}) {
 }
 
 // An item that runs out before its order lands, so the run reports its rate.
-function item(db, ship, part, description, counts, receipts, { onHand = 1, brand = 'Celebrity', par = 5 } = {}) {
-  counts.forEach((c, i) => db.prepare('INSERT INTO consumption_snapshot VALUES (?,?,?,?,?)').run(ship, part, MONTHS[i], c, receipts[i] ?? 0));
+function item(db, ship, part, description, counts, receipts, { onHand = 1, brand = 'Celebrity', par = 5, months = MONTHS, today: day = today } = {}) {
+  counts.forEach((c, i) => db.prepare('INSERT INTO consumption_snapshot VALUES (?,?,?,?,?)').run(ship, part, months[i], c, receipts[i] ?? 0));
   db.prepare('INSERT INTO par (scope, ship, brand, part_number, description, par_qty) VALUES (?,?,?,?,?,?)').run('ship', ship, brand, part, description, par);
-  db.prepare("INSERT INTO weekly_obp_inventory (ship, part_number, description, on_hand, snapshot_date, source) VALUES (?,?,?,?,?, 'csv')").run(ship, part, description, onHand, today);
-  db.prepare("INSERT INTO schedule_order (ship, voyage, mot, loading_delivery_date, due_date, source) VALUES (?, 'V1', 'AZAMARA BWS', '2027-03-01', '2026-12-30', 'azamara-mls')").run(ship);
+  db.prepare("INSERT INTO weekly_obp_inventory (ship, part_number, description, on_hand, snapshot_date, source) VALUES (?,?,?,?,?, 'csv')").run(ship, part, description, onHand, day);
+  db.prepare("INSERT INTO schedule_order (ship, mot, loading_delivery_date, due_date, source) VALUES (?, 'AZAMARA BWS', '2027-03-01', '2026-12-30', 'azamara-mls')").run(ship);
 }
-const order = (db, ship, part, qty, received, po, inv = po) => db.prepare(
+const order = (db, ship, part, qty, received, po, inv = po, snap = today) => db.prepare(
   "INSERT INTO weekly_obp_order (ship, part_number, description, accepted_qty, received_date, po_number, vendor_invoice, snapshot_date, source) VALUES (?,?,?,?,?,?,?,?, 'csv')",
-).run(ship, part, 'line', qty, received, po, inv, today);
+).run(ship, part, 'line', qty, received, po, inv, snap);
+// A ship's two-letter code as the schedule's voyage references carry it
+// (RLE261220006 -> LE -> Legend). Not an order the email plans on.
+const code = (db, ship, voyage) => db.prepare(
+  "INSERT INTO schedule_order (ship, voyage, mot, loading_delivery_date, due_date, source) VALUES (?, ?, 'CODE ONLY', '2026-01-10', '2026-01-01', 'test')",
+).run(ship, voyage);
 
 // Infinity TN619C, end-of-month counts and receipts March to October 2026, as
 // on file (consumption_snapshot, 16 Nov 2026). Monthly use by the counts:
@@ -95,9 +100,11 @@ const INF_RECEIPTS = [0, 11, 8, 8, 9, 8, 10, 6];
   assert.equal(r.findings.find((f) => f.ship === 'Infinity').rate_last, 11);
 }
 
-// How a line is read: punctuation and case; "from celebrity <ship>"; a line that
-// names its own receiver is nobody's; a word that merely starts with a ship's
-// name is not that ship; a transfer outside the month is outside the month.
+// How a line is read: punctuation and case; "from celebrity <ship>"; a line
+// booked under its sender (form B: the note names the line's own ship, the
+// manual PO carries the receiver's code); a word that merely starts with a
+// ship's name is not that ship; a transfer outside the month is outside the
+// month.
 {
   const { db, hon } = makeDb();
   const flat = [10, 10, 10, 10, 10, 10, 10, 10];
@@ -107,17 +114,23 @@ const INF_RECEIPTS = [0, 11, 8, 8, 9, 8, 10, 6];
   item(db, 'Adventure', CYAN, 'TN619C CYAN TONER', flat, five);
   item(db, 'Legend', CYAN, 'TN619C CYAN TONER', flat, five);
   item(db, 'Apex', CYAN, 'TN619C CYAN TONER', flat, five);
+  item(db, 'Vision', CYAN, 'TN619C CYAN TONER', flat, five);
+  code(db, 'Vision', 'RVI261202005');
+  code(db, 'Adventure', 'RAD261219008');
+  code(db, 'Star', 'RST270104001');
   order(db, 'Apex', CYAN, 2, '2026-10-09', 'transfer from celebrity edge');          // Edge sent 2
   order(db, 'Apex', CYAN, 1, '2026-10-10', 'ICMANUAL003', 'Transfer from LEGEND.');  // Legend sent 1
-  order(db, 'Adventure', CYAN, 1, '2026-10-11', 'VIMANUAL6780', 'Transfer from Adventure'); // names itself
+  order(db, 'Adventure', CYAN, 1, '2026-10-11', 'VIMANUAL6780', 'Transfer from Adventure'); // form B: Adventure sent 1 to Vision (VI)
+  order(db, 'Star', CYAN, 1, '2026-10-13', 'STMANUAL001', 'Transfer from Star');        // its own code: not form B
   order(db, 'Apex', CYAN, 3, '2026-10-12', 'from start of cruise');                   // not Star
   order(db, 'Apex', CYAN, 4, '2026-09-20', 'transfer from legend');                    // September, not October
   const r = await fleetRunway(hon, today);
   const last = (ship) => r.findings.find((f) => f.ship === ship).rate_last;
   assert.equal(last('Edge'), 3, '"from celebrity edge" is Edge: 5 - 2');
   assert.equal(last('Legend'), 4, '"Transfer from LEGEND." is Legend: 5 - 1');
-  assert.equal(last('Adventure'), 5, 'a line naming its own receiver is not attributed');
-  assert.equal(last('Star'), 5, '"from start" is not Star');
+  assert.equal(last('Adventure'), 3, 'form B: the line is in the sender\'s receipts and the stock left it: 5 - 2 x 1');
+  assert.equal(last('Vision'), 6, 'form B: the receiver\'s count rose with no receipt: 5 + 1');
+  assert.equal(last('Star'), 5, '"from start" is not Star, and a manual PO with the line\'s own code is not form B');
   const legend = r.findings.find((f) => f.ship === 'Legend');
   assert.ok(Math.abs(legend.rate_avg - (5 + 1 + 4) / 3) < 1e-9, `Legend's September is 5 - 4 = 1 (${legend.rate_avg})`);
 }
@@ -145,6 +158,42 @@ const INF_RECEIPTS = [0, 11, 8, 8, 9, 8, 10, 6];
   assert.equal(r.ran, true, r.reason);
   assert.equal(r.findings.find((f) => f.ship === 'Infinity').rate_last, 11);
   assert.match(String(r.short), /weekly_obp_order is not on file, so toner a ship sent to another ship counts as toner it used/);
+}
+
+// LIBERTY -> LEGEND, 25 Nov 2026, the real form-B line (LEMANUAL6809,
+// "Transfer from Liberty", 2 waste boxes, booked under Liberty). Counts and
+// receipts as on file (consumption_snapshot, November): Liberty 8 + 2 - 4 = 6,
+// Legend 7 + 0 - 2 = 5. Liberty's count fell by 2 and Legend's rose by 2 the
+// day the line was booked. Liberty used 2; Legend used 7.
+{
+  const NOV = ['2026-10', '2026-11'];
+  const day = '2026-12-08';
+  const { db, hon } = makeDb();
+  db.exec("DELETE FROM weekly_obp_intransit");
+  db.prepare("INSERT INTO weekly_obp_intransit (ship, part_number, qty, eta_date, snapshot_date, source) VALUES ('Elsewhere', 'X', 1, '2027-04-01', ?, 'csv')").run(day);
+  const BOX = 'A50UR70115 - 99PRD67080';
+  item(db, 'Liberty', BOX, 'WASTE TONER BOX', [8, 4], [0, 2], { months: NOV, today: day, brand: 'Royal' });
+  item(db, 'Legend', BOX, 'WASTE TONER BOX', [7, 2], [0, 0], { months: NOV, today: day, brand: 'Royal' });
+  code(db, 'Legend', 'RLE261220006');
+  code(db, 'Liberty', 'RLB261219004');
+  order(db, 'Liberty', BOX, 2, '2026-11-25', 'LEMANUAL6809', 'Transfer from Liberty', day);
+  const r = await fleetRunway(hon, day);
+  assert.equal(r.ran, true, r.reason);
+  const last = (ship) => r.findings.find((f) => f.ship === ship)?.rate_last;
+  assert.equal(last('Liberty'), 2, 'Liberty: 8 + 2 - 4 - 2 x 2 = 2');
+  assert.equal(last('Legend'), 7, 'Legend: 7 + 0 - 2 + 2 = 7');
+}
+
+// No voyage column on the schedule: the receiver's code cannot be read, so a
+// form-B line is not netted, and the run says so.
+{
+  const { db, hon } = makeDb({ voyage: false });
+  item(db, 'Adventure', CYAN, 'TN619C CYAN TONER', [10, 10, 10, 10, 10, 10, 10, 10], [0, 5, 5, 5, 5, 5, 5, 5]);
+  order(db, 'Adventure', CYAN, 1, '2026-10-11', 'VIMANUAL6780', 'Transfer from Adventure');
+  const r = await fleetRunway(hon, today);
+  assert.equal(r.ran, true, r.reason);
+  assert.equal(r.findings.find((f) => f.ship === 'Adventure').rate_last, 5);
+  assert.match(String(r.short), /schedule_order has no voyage column, so a transfer booked under the sending ship is not netted/);
 }
 
 // tools/computed-month.mjs: our own October when Ray's export has not come.
@@ -180,4 +229,4 @@ const INF_RECEIPTS = [0, 11, 8, 8, 9, 8, 10, 6];
   assert.throws(() => computedMonthSql('Oct', '2026-10-01', '2026-11-01'), /YYYY-MM/);
 }
 
-console.log('ok - transfers out: toner sent to another ship comes off the sender\'s month, its average and its six months (Infinity October 11 -> 7, Ray\'s figure); the receiver keeps its arithmetic; a line naming its own receiver is nobody\'s; the computed month nets it and never replaces Ray\'s export');
+console.log('ok - transfers out: toner sent to another ship comes off the sender\'s month, its average and its six months (Infinity October 11 -> 7, Ray\'s figure); the receiver keeps its arithmetic; a line booked under its sender takes 2 x qty off the sender and gives qty to the receiver named by the PO code (Liberty November 6 -> 2, Legend 5 -> 7); the computed month nets it and never replaces Ray\'s export');

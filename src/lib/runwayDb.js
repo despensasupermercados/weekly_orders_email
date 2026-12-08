@@ -100,7 +100,8 @@ export async function fleetRunway(hon, today, opts = {}) {
   // The loading port sets the print-shop toner spare (+3 or +4, runway.js
   // tonerSpare). Without the column every order gets the +3 floor; the run
   // itself does not depend on it.
-  const hasPort = Boolean((await columnsOf(hon, 'schedule_order'))?.has('loading_port'));
+  const schedCols = await columnsOf(hon, 'schedule_order');
+  const hasPort = Boolean(schedCols?.has('loading_port'));
 
   // MONTH ARITHMETIC ON INTEGERS, NOT ON A DATE. setUTCMonth(-1) on the 31st
   // rolls forward into the same month (31 Mar - 1 -> 3 Mar), so on a month-end
@@ -143,7 +144,10 @@ export async function fleetRunway(hon, today, opts = {}) {
   // order lines on file nothing is netted and the run says it ran short.
   const ordCols = await columnsOf(hon, CSV_ORDERS);
   const haveOrders = Boolean(ordCols) && TRANSFER_COLS.every((c) => ordCols.has(c));
-  const xferSql = haveOrders ? transfersOutSql('?5') : NO_TRANSFERS_SQL;
+  // A transfer booked under the SENDER names its receiver only by the PO's ship
+  // code, measured on schedule_order's voyage references (transfers.js, form B).
+  const haveCodes = Boolean(schedCols?.has('voyage'));
+  const xferSql = haveOrders ? transfersOutSql('?5', { codes: haveCodes }) : NO_TRANSFERS_SQL;
 
   // Usage per month is Ray's formula, computed in SQL because the alternative
   // is pulling three years of snapshots for 48 ships into a Worker.
@@ -368,6 +372,8 @@ export async function fleetRunway(hon, today, opts = {}) {
       : `consumption_snapshot has no month-end counts for ${prevMonth} yet, so floor-model toner planned on last month instead of six months and the average is one month short`,
     haveOrders ? null
       : `${CSV_ORDERS} is not on file, so toner a ship sent to another ship counts as toner it used`,
+    !haveOrders || haveCodes ? null
+      : `schedule_order has no voyage column, so a transfer booked under the sending ship is not netted`,
   ].filter(Boolean).join('; ') || null;
 
   // The rate each item is planned on. Floor-model items take the six-month

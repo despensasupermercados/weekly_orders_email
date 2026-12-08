@@ -89,4 +89,20 @@ assert.equal(r1.sheet, 'MLS');
 assert.deepEqual(r1.ignoredSheets, []);
 assert.equal(r1[0].po_number, 'PO-4411');
 
-console.log('ok - Azamara MLS live sheet: each sheet read with its own two-row header, only the live sheet used, PO read, cancelled loadings skipped, a word for a date named');
+// A PARTIAL COPY AFTER THE LIVE SHEET DOES NOT REPLACE IT. Same last loading
+// (a tie): the sheet with more rows is the schedule. Until 8 Dec 2026 the later
+// sheet won the tie and one ship's rows would have replaced the fleet's.
+const tie = XLSX.utils.book_new();
+const TIE_HEAD = ['Ship', 'Delivery date to BWS', 'Port', 'Country', 'Ship Load Date', 'Month', 'PO Number'];
+XLSX.utils.book_append_sheet(tie, XLSX.utils.aoa_to_sheet([TIE_HEAD,
+  ['Journey', '11/23/2026', 'Montevideo', 'Uruguay', '2/15/2027', 'Feb', 'JRHOPO09413'],
+  ['Onward', '1/15/2027', 'Barcelona', 'Spain', '3/12/2027', 'Mar', ''],
+  ['Quest', '12/18/2026', 'Miami', 'USA', '1/5/2027', 'Jan', 'QSHOPO09482']]), '2026');
+XLSX.utils.book_append_sheet(tie, XLSX.utils.aoa_to_sheet([TIE_HEAD,
+  ['Onward', '1/15/2027', 'Barcelona', 'Spain', '3/12/2027', 'Mar', '']]), 'Onward copy');
+const rt = parseAzamaraRows(rowsFromWorkbook(XLSX.read, XLSX.utils, new Uint8Array(XLSX.write(tie, { type: 'array', bookType: 'xlsx' }))));
+assert.equal(rt.sheet, '2026', 'a tie on the last loading goes to the sheet with more rows');
+assert.equal(rt.length, 3);
+assert.deepEqual(rt.ignoredSheets, ['Onward copy']);
+
+console.log('ok - Azamara MLS live sheet: each sheet read with its own two-row header, only the live sheet used (a tie goes to the fuller sheet), PO read, cancelled loadings skipped, a word for a date named');
