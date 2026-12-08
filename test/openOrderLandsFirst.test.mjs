@@ -87,4 +87,12 @@ assert.equal(g.order_place_by, '2026-12-05');
 const v = by('Vision', 'TN634K');
 assert.ok(v && v.order_due === '2026-12-07' && v.order_lands === '2027-01-13' && v.order_place_by == null, JSON.stringify(v && [v.order_due, v.order_lands]));
 
+// What is already on the Miami order counts against what to add: 3 cases of
+// 11x17 in transit for 14 Jan take 3 off the quantity, and the order stays Miami.
+const before = p.add_qty;
+db.prepare("INSERT INTO weekly_obp_intransit (ship, part_number, qty, eta_date, snapshot_date, source) VALUES ('Journey', 'P1117', 3, '2027-01-14', ?, 'csv')").run(today);
+const p2 = (await fleetRunway(hon, today)).findings.find((f) => f.ship === 'Journey' && f.description.includes('11 x 17'));
+assert.equal(p2.order_lands, '2027-01-14');
+assert.equal(p2.add_qty, before - 3, `already on the order: ${before} -> ${p2.add_qty}`);
+
 console.log('ok - open order: an Azamara order due later but landing sooner carries the item that runs out first; the order due first keeps the rest; Royal unchanged');
