@@ -120,6 +120,9 @@ function chip(row) {
   // left go in the text, where a number belongs.
   if (row.state === 'MISSED') return [RED, RED_BG, 'LATE'];
   if (row.state === 'ORDERED') return [GREEN_INK, '#EAF5E6', 'OK'];
+  // Azamara: the on-OBP date has passed, the BWS date has not. LATE, as on the
+  // runs-out rows; the line says the order can still go on today.
+  if (row.place_by && row.days_to_place != null && row.days_to_place < 0) return [RED, RED_BG, 'LATE'];
   return [AMBER, AMBER_BG, 'ORDER NOW'];
 }
 
@@ -140,6 +143,8 @@ function rowHtml(row, i) {
   const left = row.days_to_due;
   const what = row.state === 'MISSED'
     ? 'No order yet. The due date already passed.'
+    : row.place_by && row.days_to_place != null && row.days_to_place < 0
+      ? `No order yet. The on-OBP date was <strong>${fmtDowFull(row.place_by)}</strong>. Put it on OBP today. The BWS warehouse date is <strong>${fmtDowFull(row.due_date)}</strong>.`
     : row.place_by
       ? `No order yet. Put it on OBP by <strong>${fmtDowFull(row.place_by)}</strong>. The BWS warehouse date is <strong>${fmtDowFull(row.due_date)}</strong>.`
       : `No order yet. Please order now. ${left <= 0 ? 'It is due today.' : left === 1 ? 'You have 1 day left.' : `You have ${left} days left.`}`;
