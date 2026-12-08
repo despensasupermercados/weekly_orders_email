@@ -128,6 +128,20 @@ figure has netted out since 16 Nov (§4.2). He reads the
    (16 → 1): "IT will be checking this one … Silhouette is an issue and has
    been sent to IT for review." Our own formula overstates a sender's usage by
    the transfer; Ray's export is the source (Brain recg5ns8T9RAGYj0G).
+   **A second form, booked under the SENDER (seen from 11 Nov; read 8 Dec).**
+   The note names the line's own ship ("Transfer from Liberty" on Liberty's
+   line) and the PO is a manual order raised by the receiver (LEMANUAL6809,
+   LE = Legend, the code on Legend's voyage references). The counts moved the
+   other way from form A: Liberty's waste box 6 -> 4, Legend's 1 -> 3, the day
+   it was booked; Rhapsody -> Vision and Symphony -> Independence the same.
+   The line sits in the sender's receipts, so the arithmetic overstated the
+   sender by twice the quantity (Liberty November 6, used 2) and understated
+   the receiver by it (Legend 5, used 7). From 16 Nov to 8 Dec `transfers.js`
+   called such a line "names its own receiver, nobody's" and netted nothing:
+   my wrong reading. Fixed 8 Dec: 2 x qty off the sender, qty back to the
+   receiver named by the PO's measured code. A code alone is not a transfer
+   (supplier orders carry other ships' codes too); the note must name the
+   line's own ship.
 3. **Receipts in the old workbook mirror were incomplete** (Quest ×11,
    Spectrum, Infinity). The CSV `acceptedorderdetails` is right.
 4. **A receipt can be booked before the shelf rises.** Infinity yellow: 8

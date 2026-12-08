@@ -41,7 +41,8 @@ const idx = (ym) => { const [y, m] = String(ym).split('-').map(Number); return y
 const ymOf = (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
 
 // rows: consumption_snapshot rows for ONE ship/part ({ month, on_hand,
-// receipts, source, opening, xq }), xq = units sent to other ships that month.
+// receipts, source, opening, xq }), xq = units sent to other ships that month
+// (negative for stock received through a transfer booked under its sender, transfers.js form B).
 // Returns { 'YYYY-MM': used } as HON's usedInMonth computes it: an export month
 // carries its own opening count; any other month needs the calendar month
 // before it; a negative figure is unmeasured, never zero.

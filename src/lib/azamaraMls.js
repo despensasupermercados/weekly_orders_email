@@ -239,10 +239,18 @@ export function parseAzamaraRows(rows) {
   // same BWS header and loadings that ended in 2024. Every sheet is read with
   // its own header and only the one whose loadings run latest is used; the
   // others are named. The live 2026 sheet carries the whole history anyway.
+  // A TIE GOES TO THE SHEET WITH MORE ROWS, then to the first. Until 8 Dec 2026
+  // a tie went to the later sheet, so a partial copy placed after the live
+  // sheet (one ship's rows, same last loading) would have replaced the whole
+  // fleet's schedule with its subset.
   const groups = [...bySheet.entries()].filter(([, g]) => g.rows.length);
   const latest = (g) => g.rows.reduce((m, r) => (r.loading_delivery_date && r.loading_delivery_date > m ? r.loading_delivery_date : m), '');
   let pick = null;
-  for (const [name, g] of groups) if (!pick || latest(g) >= latest(pick[1])) pick = [name, g];
+  for (const [name, g] of groups) {
+    if (!pick) { pick = [name, g]; continue; }
+    const a = latest(g), b = latest(pick[1]);
+    if (a > b || (a === b && g.rows.length > pick[1].rows.length)) pick = [name, g];
+  }
   const out = pick ? pick[1].rows.slice() : [];
   out.sheet = pick ? pick[0] : null;
   out.ignoredSheets = groups.filter(([name]) => !pick || name !== pick[0]).map(([name]) => name);
