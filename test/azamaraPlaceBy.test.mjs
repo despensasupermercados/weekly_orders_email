@@ -139,6 +139,13 @@ assert.deepEqual(sorted, ['Journey', 'Vision']);
   // A Royal row keeps the BWS-free rule: due in 10 days is upcoming, in 7 is DUE NOW.
   const royal = (d) => classifyAll([{ ship: 'Vision', voyage: 'V1', mot: 'HOTEL - BIWEEKLY HOTEL', due_date: '2026-12-10', loading_delivery_date: '2027-01-13', loading_port: 'MIAMI', po_state: '', date_changed: 0, days_to_due: d, order_lines: 0 }], '2026-11-30')[0];
   assert.equal(royal(10).state, 'upcoming'); assert.equal(royal(7).state, 'DUE NOW'); assert.equal(royal(7).days_to_place, null);
+  // Fleet order: Journey's on-OBP date (5 Dec) comes before Vision's due date (10 Dec),
+  // though its BWS date (5 Jan) is later.
+  const both = classifyAll([
+    { ship: 'Vision', voyage: 'V1', mot: 'HOTEL - BIWEEKLY HOTEL', due_date: '2026-12-10', loading_delivery_date: '2027-01-13', loading_port: 'MIAMI', po_state: '', date_changed: 0, days_to_due: 10, order_lines: 0 },
+    { ship: 'Journey', voyage: null, mot: 'AZAMARA BWS', due_date: '2027-01-05', loading_delivery_date: '2027-03-10', loading_port: 'San Antonio', po_state: 'none', date_changed: 0, days_to_due: 36, order_lines: 0 },
+  ], '2026-11-30');
+  assert.deepEqual(both.map((x) => x.ship), ['Journey', 'Vision']);
 }
 
 console.log('ok - azamara place-by: a month before the BWS date, on Azamara rows only; the tile, the badge, the sort and the sentence follow it; the BWS date stays the last day');

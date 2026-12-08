@@ -236,7 +236,10 @@ export function classifyAll(rows, today) {
       });
     }
   }
-  return out.sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0));
+  // Deadline order. An Azamara row's deadline is its on-OBP date, a month
+  // before its BWS date, so in the fleet list it sorts on that (8 Dec 2026).
+  const dl = (r) => r.place_by || r.due_date || '';
+  return out.sort((a, b) => (dl(a) < dl(b) ? -1 : dl(a) > dl(b) ? 1 : 0));
 }
 
 // A MISSED voyage stays MISSED until it sails, and its loading can be months
