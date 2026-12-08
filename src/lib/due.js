@@ -206,16 +206,25 @@ export function classifyAll(rows, today) {
           : null;
         const coveredSoon = forwardGap !== null && forwardGap <= MAX_GAP_DAYS;
         const atRisk = coveredSoon ? false : (gap === null || gap > MAX_GAP_DAYS);
+        // AN AZAMARA ROW OPENS ITS WINDOW A WEEK BEFORE THE ON-OBP DATE, not a
+        // week before the BWS date. The order must be on OBP a month before
+        // BWS (Ray 28 Nov, Miguel 1 Dec 2026); keyed on BWS, the row first
+        // reached a crew three weeks after that date had passed. MISSED still
+        // means the BWS date, the last day, has passed.
+        const dueIn = azamara && placeByOf(r.due_date)
+          ? days(placeByOf(r.due_date), today) : r.days_to_due;
         if (!atRisk) state = 'skippable'; // the every-other-loading pattern
         else if (r.days_to_due < 0) state = 'MISSED';
-        else if (r.days_to_due <= WINDOW_DAYS) state = 'DUE NOW';
+        else if (dueIn <= WINDOW_DAYS) state = 'DUE NOW';
         else state = 'upcoming';
       }
       out.push({
         ...r,
         state,
-        // Azamara: the day the order must be on OBP, a month before the BWS date.
+        // Azamara: the day the order must be on OBP, a month before the BWS date,
+        // and the days left to it (negative once it has passed).
         place_by: azamara ? placeByOf(r.due_date) : null,
+        days_to_place: azamara && placeByOf(r.due_date) ? days(placeByOf(r.due_date), today) : null,
         // gapAtEntry, not the live `lastCovered`: an ORDERED row updates
         // lastCovered to its own loading date above, so reading it here
         // reported every ordered voyage as a zero-day gap from itself.

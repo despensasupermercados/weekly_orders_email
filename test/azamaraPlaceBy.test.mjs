@@ -107,17 +107,38 @@ assert.ok(!/ON OBP BY \(Azamara\)/.test(fleetNoAz));
 const sorted = [vf, jf].sort(byDueDate).map((f) => f.ship);
 assert.deepEqual(sorted, ['Journey', 'Vision']);
 
-// 5. A voyage row (no order yet) on the Azamara schedule shows the same two dates.
+// 5. A voyage row (no order yet) on the Azamara schedule. Its window opens a
+// week before the on-OBP date, not a week before the BWS date (8 Dec 2026:
+// keyed on BWS, the row reached a crew three weeks after the on-OBP date).
 {
-  const rows = classifyAll([
-    { ship: 'Journey', voyage: 'PO1', mot: 'AZAMARA BWS', due_date: '2027-01-05', loading_delivery_date: '2027-03-10', loading_port: 'Montevideo', po_state: 'none', date_changed: 0, days_to_due: 36, order_lines: 0 },
-  ], today);
-  const t = renderWeekly(rows, rows, today, { gaps: [], deliveries: [], schedules: [], checked: ['Journey'], runsOut: [], audience: 'ship', ship: 'Journey' })
+  const { actionable } = await import('../src/lib/due.js');
+  const row = (dayToday, daysToDue) => classifyAll([
+    { ship: 'Journey', voyage: null, mot: 'AZAMARA BWS', due_date: '2027-01-05', loading_delivery_date: '2027-03-10', loading_port: 'San Antonio', po_state: 'none', date_changed: 0, days_to_due: daysToDue, order_lines: 0 },
+  ], dayToday)[0];
+  const render = (rows, day) => renderWeekly(actionable(rows), rows, day, { gaps: [], deliveries: [], schedules: [], checked: ['Journey'], runsOut: [], audience: 'ship', ship: 'Journey' })
     .replace(/<[^>]+>/g, ' ').replace(/&middot;/g, '·').replace(/\s+/g, ' ');
-  if (/No order yet/.test(t)) {
-    assert.ok(/Put it on OBP by Sat 5 Dec \. The BWS warehouse date is Tue 5 Jan/.test(t) || /Put it on OBP by Sat 5 Dec\. The BWS warehouse date is Tue 5 Jan/.test(t), t.slice(t.indexOf('No order yet'), t.indexOf('No order yet') + 200));
-    assert.ok(/ON OBP BY SAT 5 DEC/.test(t));
-  }
+  // 20 Nov: BWS 46 days out, on-OBP date 15 days out. Not yet.
+  const early = row('2026-11-20', 46);
+  assert.equal(early.place_by, '2026-12-05'); assert.equal(early.days_to_place, 15);
+  assert.equal(early.state, 'upcoming');
+  // 30 Nov: on-OBP date 5 days out (BWS 36 days out): DUE NOW, ORDER NOW.
+  const now = row('2026-11-30', 36);
+  assert.equal(now.state, 'DUE NOW', 'the window is the on-OBP date');
+  assert.equal(now.days_to_place, 5);
+  const tn = render([now], '2026-11-30');
+  assert.ok(/ON OBP BY SAT 5 DEC/.test(tn) && /Journey ORDER NOW No order yet\. Put it on OBP by Sat 5 Dec ?\. The BWS warehouse date is Tue 5 Jan/.test(tn), tn.slice(tn.indexOf('ON OBP BY S'), tn.indexOf('ON OBP BY S') + 220));
+  // 10 Dec: on-OBP date passed, BWS 26 days out: still DUE NOW (can still go
+  // on), badge LATE, the line says put it on today.
+  const late = row('2026-12-10', 26);
+  assert.equal(late.state, 'DUE NOW');
+  assert.equal(late.days_to_place, -5);
+  const tl2 = render([late], '2026-12-10');
+  assert.ok(/Journey LATE No order yet\. The on-OBP date was Sat 5 Dec ?\. Put it on OBP today\. The BWS warehouse date is Tue 5 Jan/.test(tl2), tl2.slice(tl2.indexOf('ON OBP BY S'), tl2.indexOf('ON OBP BY S') + 240));
+  // 6 Jan: the BWS date has passed: MISSED, as before.
+  assert.equal(row('2027-01-06', -1).state, 'MISSED');
+  // A Royal row keeps the BWS-free rule: due in 10 days is upcoming, in 7 is DUE NOW.
+  const royal = (d) => classifyAll([{ ship: 'Vision', voyage: 'V1', mot: 'HOTEL - BIWEEKLY HOTEL', due_date: '2026-12-10', loading_delivery_date: '2027-01-13', loading_port: 'MIAMI', po_state: '', date_changed: 0, days_to_due: d, order_lines: 0 }], '2026-11-30')[0];
+  assert.equal(royal(10).state, 'upcoming'); assert.equal(royal(7).state, 'DUE NOW'); assert.equal(royal(7).days_to_place, null);
 }
 
 console.log('ok - azamara place-by: a month before the BWS date, on Azamara rows only; the tile, the badge, the sort and the sentence follow it; the BWS date stays the last day');
