@@ -438,6 +438,34 @@ staleness that put Journey a week out on 23 Nov; a day's drift a week later
 says the file needs re-sending on a cadence, not once. The §6c line "ours is
 the 16 Sep copy" was true on 25 Nov and false from 28 Nov 22:22.
 
+## 6f. Jonathan Alonzo's check of the 14 Dec 2026 email (seven ships, 14 Dec)
+
+Jonathan, 14 Dec: "Reviewed all 7 ships and their due dates. Discrepancy
+Count: Only 1 ship has an incorrect date." He attached a screenshot of the
+MLS rows he reads.
+
+| Ship | Jonathan | What the data says |
+|---|---|---|
+| Pursuit | "Due Date (November 18, 2026) and BWS Date (Fri, December 18, 2026) … the MLS record … lists the correct BWS date as December 9, 2026"; arrival 31 Mar and quantity on board correct | **Jonathan is right and our copy is stale.** Ray's live workbook (his OneDrive, "Azamara MLS 2025.xlsx", sheet "2026", read 15 Dec) has PRHOPO09485 Busan BWS **12/9/2026**, loading 3/31/2027. The copy he emailed on 23 Nov and the one written on 28 Nov 22:22 both had 18 Dec (Excel serial 46374). Every other Azamara row from November on matches the live file (24 rows compared); this is the only change. No MLS email has reached the ingest since 28 Nov (ingest_log). |
+
+What it cost: with the real date the order's BWS passed on 9 Dec and the
+on-OBP date on 9 Nov. The 14 Dec email still treated it as open and told
+Pursuit to "Put it on today" for TN619M magenta (10), TN619C cyan (10) and
+the WX-103 waste box (3), five days after the warehouse cut-off. Ray has to
+check whether those lines were added to PRHOPO09485 and how the shortfall
+travels (Pursuit's waste box runs out about 13 Jan; the next order after
+Busan loads 12 May).
+
+What we learned: **the MLS is a live file that Ray edits in place, not a
+monthly publication.** Ray said it on 28 Nov ("this helps in case schedules
+are moved to earlier delivery without notice"), and here it moved nine days
+earlier with no email. The emailed copy goes stale silently, and the night
+check only complains after 40 days of silence. A dated copy cannot keep up
+with a live file; the feed has to follow the file (a flow that mails it to
+azamara@cims.work whenever it is saved), or the email has to say how old its
+copy is. The 7 Dec "19 Dec" cannot be explained now: either the cell moved
+twice or it was misread; the 9 Dec value is what the live file holds.
+
 ## 7. How to work with Ray (standing rules, learned the hard way)
 
 - Nothing goes to Ray that our own data can answer (Brain recZfDnmkCrqfODd3).
