@@ -759,6 +759,11 @@ Wrong claims of mine, corrected:
   against Ray's 23 Nov workbook: the cell is Excel serial 46374 = **18 Dec
   2026**, which is what the parser writes. The parser is right; the 19 Dec is
   Jonathan's own figure, not a later sheet seen here. Ask, do not assume.
+  **Overtaken 15 Dec:** the parser was right, but "Jonathan's own figure" was
+  wrong. Ray's live workbook on his OneDrive (read 15 Dec) says 9 Dec, and
+  Jonathan reads that live file. The emailed copy of 28 Nov was the stale one.
+  Lesson: the source of truth is Ray's live file. Read it (SharePoint search
+  finds it) before deciding who is wrong. RAY-LOGIC §6f.
 - Not a bug, checked: `scheduleStatus.js` "last try" is the ship's last mail
   on purpose; `spike.js` with a paired negative month moves the average by
   about 0.1 case, never a line.
