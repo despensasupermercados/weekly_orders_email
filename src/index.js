@@ -17,7 +17,7 @@ import { fleetRunway } from './lib/runwayDb.js';
 import { publishOrderingRules } from './lib/orderingRules.js';
 import { inService } from './lib/fleetStatus.js';
 import { renderWeekly } from './lib/email.js';
-import { runWatchdog, rememberFindings, markMailed, INGEST_SOURCE } from './lib/watchdog.js';
+import { runWatchdog, rememberFindings, markMailed, INGEST_SOURCE, lastAzamaraMls } from './lib/watchdog.js';
 import { renderChase, chaseSubject, CHASE_TEMPLATE } from './lib/chaseEmail.js';
 import { scheduleStatuses, needsSchedule } from './lib/scheduleStatus.js';
 import { isObpCsvMail, ingestObpCsv, CSV_FILES } from './lib/obpCsv.js';
@@ -179,7 +179,7 @@ async function runSendRequests(env, today) {
     `SELECT id, ship, to_json, cc_json, note, kind, result FROM weekly_send_request WHERE done_at IS NULL ORDER BY id LIMIT 5`).all()).results || [];
   if (!pending.length) return 0;
 
-  const { rows, act, gaps, runsOut, deliveries, schedules, schedulesRan, schedulesReason } = await buildWeekly(env, today);
+  const { rows, act, gaps, runsOut, deliveries, schedules, schedulesRan, schedulesReason, mls } = await buildWeekly(env, today);
   const ask = needsSchedule(schedules);
   const plan = planFleetSend(act, env.FLEET_MAP, gaps, runsOut, schedules);
   const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -214,7 +214,7 @@ async function runSendRequests(env, today) {
     const shipRows = group ? group.rows : [];
     const r = await send(env, to,
       `${shipName}: ${shipSubject(shipName, { rows: shipRows, runsOut, gaps, ask })}`,
-      renderWeekly(shipRows, rows, today, { audience: 'ship', ship: shipName, gaps, runsOut, deliveries, schedules }),
+      renderWeekly(shipRows, rows, today, { audience: 'ship', ship: shipName, gaps, runsOut, deliveries, schedules, mls }),
       'orders-due-weekly', cc, replyTo, `req:${q.id}:${key}`);
     return { ...r, to };
   }
@@ -383,12 +383,21 @@ async function buildWeekly(env, today) {
     await logIngest(env, 'cron', `schedule status check threw: ${reason}`);
   }
 
+  // WHICH COPY OF RAY'S AZAMARA MLS THE DATES CAME FROM. Ray edits the MLS in
+  // place; we hold only what was last emailed to azamara@cims.work. On 14 Dec
+  // our 28 Nov copy had Pursuit's BWS nine days late and the email gave no hint
+  // of its age (RAY-LOGIC 6f). The email prints the date. A throw loses the
+  // line, never the email.
+  let mls = { received: null };
+  try { mls = { received: await lastAzamaraMls(env.HON) }; }
+  catch (e) { await logIngest(env, 'cron', `MLS date lookup threw: ${String(e && e.message || e)}`); }
+
   const checkedShips = [...checked];
   // WHAT THIS RUN COULD NOT DO. Never rendered to a crew - see coverage.js.
   const coverage = fleetCoverage({ fleetMap: env.FLEET_MAP, checked: checkedShips, checks, unread, today });
   return {
-    rows, act, gaps, runsOut, deliveries, schedules, schedulesRan, schedulesReason, checked: checkedShips, coverage,
-    html: renderWeekly(act, rows, today, { gaps, runsOut, deliveries, schedules, checked: checkedShips, coverage }),
+    rows, act, gaps, runsOut, deliveries, schedules, schedulesRan, schedulesReason, checked: checkedShips, coverage, mls,
+    html: renderWeekly(act, rows, today, { gaps, runsOut, deliveries, schedules, checked: checkedShips, coverage, mls }),
   };
 }
 
@@ -675,7 +684,7 @@ export default {
     // a single address was resolved, and the failure looked exactly like the
     // cron not firing. Caught only by running the scheduled handler itself,
     // which is why test/scheduled.test.mjs now does.
-    const { rows, act, gaps, runsOut, deliveries, schedules, html, coverage } = await buildWeekly(env, today);
+    const { rows, act, gaps, runsOut, deliveries, schedules, html, coverage, mls } = await buildWeekly(env, today);
     // Ships that must be asked for their Ordering Schedule. A finding in its
     // own right: a ship we cannot check is a ship that can miss a container.
     const ask = needsSchedule(schedules);
@@ -801,7 +810,7 @@ export default {
             env,
             group.to,
             `${group.ship}: ${subject}`,
-            renderWeekly(group.rows, rows, today, { audience: 'ship', ship: group.ship, gaps, runsOut, deliveries, schedules }),
+            renderWeekly(group.rows, rows, today, { audience: 'ship', ship: group.ship, gaps, runsOut, deliveries, schedules, mls }),
             'orders-due-weekly',
             shipCc,
             replyTo,
@@ -983,7 +992,7 @@ export default {
       // EXACTLY WHAT MONDAY BUILDS. This planned without the stockouts, so a
       // stockout-only ship answered 404 "nothing due" here and was mailed on
       // Monday - the preview lying about the send it previews.
-      const { rows: st, act, gaps: gp, runsOut: ro, deliveries: gd, schedules: sc } = await buildWeekly(env, today);
+      const { rows: st, act, gaps: gp, runsOut: ro, deliveries: gd, schedules: sc, mls } = await buildWeekly(env, today);
       const plan = planFleetSend(act, env.FLEET_MAP, gp, ro, sc);
       const g = [...plan.sendable, ...plan.unmapped]
         .find((x) => x.ship.toLowerCase().includes(want.toLowerCase()));
@@ -994,7 +1003,7 @@ export default {
         }, 404);
       }
       return new Response(
-        renderWeekly(g.rows, st, today, { audience: 'ship', ship: g.ship, gaps: gp, runsOut: ro, deliveries: gd, schedules: sc }),
+        renderWeekly(g.rows, st, today, { audience: 'ship', ship: g.ship, gaps: gp, runsOut: ro, deliveries: gd, schedules: sc, mls }),
         { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
 

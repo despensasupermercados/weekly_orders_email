@@ -466,6 +466,12 @@ azamara@cims.work whenever it is saved), or the email has to say how old its
 copy is. The 7 Dec "19 Dec" cannot be explained now: either the cell moved
 twice or it was misread; the 9 Dec value is what the live file holds.
 
+Built 15 Dec (Miguel: "Add MLS date line"): the fleet email's header line now
+ends "Azamara MLS received Sat 28 Nov (16 days ago)" (or "no Azamara MLS on
+file"), and every email's footer says "Azamara ships use the BWS date on Ray's
+MLS, as last sent to us on <date> (<age>)". It does not fix a stale copy; it
+makes one visible to Jonathan and Ray every Monday. The fix is still the feed.
+
 ## 7. How to work with Ray (standing rules, learned the hard way)
 
 - Nothing goes to Ray that our own data can answer (Brain recZfDnmkCrqfODd3).

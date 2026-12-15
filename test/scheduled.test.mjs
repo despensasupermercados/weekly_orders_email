@@ -141,6 +141,9 @@ assert.ok(/runway check ran short/.test(mail.html), 'and the fleet email carries
 assert.ok(/COULD NOT CHECK/.test(mail.html));
 console.log('ok - the Monday run reports a short runway check to ops');
 assert.ok(/MAGENTA/.test(mail.html), 'a stockout reaches the fleet email');
+// The Monday run looks up the MLS copy and says what it found (the fake D1
+// has none on file). RAY-LOGIC 6f.
+assert.ok(/no Azamara MLS on file/.test(mail.html), 'the Monday run looked for the MLS copy and said so');
 
 console.log('ok - the Monday run assembles and sends: no unbound binding, and the subject');
 console.log('     and preheader count the stockouts and gaps, not just the voyage rows');

@@ -47,6 +47,20 @@ const fmtDow = (isoDate) => (isoDate ? `${dowOf(isoDate)} ${Number(isoDate.slice
 // "Wed 23 Sep" - anywhere the date could be next month or later.
 const fmtDowFull = (isoDate) => (isoDate ? `${fmtDow(isoDate)} ${MONTHS[Number(isoDate.slice(5, 7)) - 1]}` : '');
 
+// WHICH COPY OF RAY'S MLS THE AZAMARA DATES CAME FROM, AND HOW OLD IT IS.
+// Ray edits the MLS in place on his OneDrive; this Worker sees only what is
+// emailed to azamara@cims.work. On 14 Dec our 28 Nov copy had Pursuit's BWS
+// nine days late (9 Dec in the live file) and nothing on the page said how old
+// the copy was (RAY-LOGIC 6f). No threshold: Ray changes the file when he
+// changes it, so the age is printed every week and the reader judges.
+export function mlsCopyText(received, today) {
+  if (!received) return null;
+  const d = String(received).slice(0, 10);
+  const age = Math.round((Date.parse(today) - Date.parse(d)) / 86400000);
+  const ago = age <= 0 ? 'today' : age === 1 ? '1 day ago' : `${age} days ago`;
+  return `${fmtDowFull(d)} (${ago})`;
+}
+
 // A DATE BLOCK, NOT A DATE IN A SENTENCE. A reader who does not read still
 // parses a calendar tile: weekday, number, month, stacked. It carries the
 // row's colour, so the deadline and its urgency are one object rather than two
@@ -847,7 +861,11 @@ export function renderWeekly(act, all, today, opts = {}) {
     // well while three ships are missing. coverage.addressed only moves when a
     // human edits FLEET_MAP.
     : `${bits.join(' &middot; ') || 'Nothing due'} &middot; ${clean} of ${(opts.coverage && opts.coverage.addressed) || checked.size} ships ok`;
-  const strap = `${window} &middot; ${counts}`;
+  // opts.mls is absent when the caller did not look (tests, replay); present
+  // with received null when it looked and found no copy on file.
+  const mlsText = opts.mls ? mlsCopyText(opts.mls.received, today) : null;
+  const mlsStrap = forShip || !opts.mls ? '' : ` &middot; ${mlsText ? `Azamara MLS received ${mlsText}` : 'no Azamara MLS on file'}`;
+  const strap = `${window} &middot; ${counts}${mlsStrap}`;
   // THE PREHEADER IS THE FIRST AND OFTEN THE ONLY LINE READ. On a phone it sits
   // next to the subject in the inbox list, before anyone opens anything. It was
   // hardcoded to act.length, so the 12 Sep fleet email - 39 items running out
@@ -904,7 +922,7 @@ ${couldNotCheckHtml(opts.coverage, forShip)}
 <tr><td style="padding:22px 26px 28px;"><div style="border-top:1px solid ${BORDER};padding-top:13px;font-family:${FB};font-size:11px;line-height:1.65;color:${GREY};">
 <strong>After the due date, you cannot add to that order.</strong> Then it must go by air. That costs a lot.<br>
 <strong>No PO means no order.</strong><br><br>
-Dates come from your ship's Ordering Schedule. Azamara ships use the BWS date on Ray's monthly schedule. We count an order as done when OBP shows it open for that date. If something looks wrong, reply to this email and we will check it.
+Dates come from your ship's Ordering Schedule. Azamara ships use the BWS date on Ray's MLS${mlsText ? `, as last sent to us on <strong>${mlsText}</strong>` : ''}. We count an order as done when OBP shows it open for that date. If something looks wrong, reply to this email and we will check it.
 </div></td></tr>
 
 </table></td></tr></table></body></html>`;
