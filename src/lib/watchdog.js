@@ -35,6 +35,18 @@ export const OWNED_SOURCES = "('azamara-mls', 'ordering-schedule')";
 // index.js logs carries this source, and the mail-route check below reads it.
 export const INGEST_SOURCE = 'weekly-orders-email';
 
+// WHEN THE AZAMARA MLS WE HOLD ARRIVED: the ts of the last ingest that wrote
+// it, or null. One definition for the night check and the Monday email, so the
+// two can never name different copies. Scoped to this Worker's rows like every
+// ingest_log read (the table is shared with cims-hon).
+export async function lastAzamaraMls(hon) {
+  const r = await hon.prepare(
+    `SELECT MAX(ts) ts FROM ingest_log
+      WHERE source = '${INGEST_SOURCE}'
+        AND note LIKE 'Azamara MLS%' AND note NOT LIKE '% REFUSED:%'`).first();
+  return (r && r.ts) || null;
+}
+
 // Ray publishes the Azamara MLS monthly. A month plus a week of slack.
 export const AZAMARA_MAX_SILENCE_DAYS = 40;
 // Ray's monthly usage export is due in the first week of the month
@@ -359,10 +371,7 @@ export async function runWatchdog(env, today, { repair = true } = {}) {
   //   mail arrives, no MLS in it -> the route works, the identity test or the
   //                                 format does not             (code, or Ray)
   //   an MLS arrived, long ago   -> Ray has stopped sending     (Ray)
-  const lastMls = await one(hon,
-    `SELECT MAX(ts) ts FROM ingest_log
-      WHERE source = '${INGEST_SOURCE}'
-        AND note LIKE 'Azamara MLS%' AND note NOT LIKE '% REFUSED:%'`);
+  const lastMls = { ts: await lastAzamaraMls(hon) };
   const inbound = await one(hon,
     `SELECT COUNT(*) n, MAX(ts) ts FROM ingest_log
       WHERE source = '${INGEST_SOURCE}' AND sender NOT IN ('cron', 'watchdog')`);
