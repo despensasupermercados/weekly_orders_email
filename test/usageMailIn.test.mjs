@@ -118,6 +118,18 @@ function fakeHon(opens = OPENS) {
   assert.match(notes.find((n) => /REFUSED/.test(n)), /matches 2026-11 and 2026-10 equally/);
 }
 
+// Two months both clear the bar, one on more rows: the closer match wins. An
+// older month-open missing a row per ship still maps both sheets, on fewer
+// Endings; November (the 1 Dec count, every row) is the month.
+{
+  const thinner = OPENS['2026-12-01'].filter((r) => r.part_number !== 'P6');
+  const { hon, notes, batches } = fakeHon({ '2026-12-01': OPENS['2026-12-01'], '2026-11-01': thinner });
+  await worker.email(message([['Celebrity OBP.xlsx', xlsx([['EC', sheetRows('Eclipse', '2026-11')], ['IN', sheetRows('Infinity', '2026-11')]])]]), { HON: hon });
+  assert.equal(batches.length, 1, notes.join(' || '));
+  assert.match(batches[0][0], /'2026-11'/, 'the month-open the Endings match on most rows');
+  assert.ok(!/'2026-10'/.test(batches[0][0]));
+}
+
 // No month-open on file at all: refused, not thrown.
 {
   const { hon, notes, batches } = fakeHon({});
