@@ -141,6 +141,12 @@ assert.ok(/runway check ran short/.test(mail.html), 'and the fleet email carries
 assert.ok(/COULD NOT CHECK/.test(mail.html));
 console.log('ok - the Monday run reports a short runway check to ops');
 assert.ok(/MAGENTA/.test(mail.html), 'a stockout reaches the fleet email');
+// THE LOG LINE COUNTS THE STOCKOUTS, like the subject does. On 28 Dec 2026 it
+// read "0 actionable ... 2 delivery gaps ... 7 ships asked" under a subject of
+// "21 to fix": the 12 items running out on 6 ships had no record.
+const weeklyLine = logged.find((l) => /weekly run: /.test(l));
+assert.ok(weeklyLine, 'the weekly run is logged');
+assert.ok(/, 1 items running out on 1 ships/.test(weeklyLine), `the log counts the stockouts: ${weeklyLine}`);
 // The Monday run looks up the MLS copy and says what it found (the fake D1
 // has none on file). RAY-LOGIC 6f.
 assert.ok(/no Azamara MLS on file/.test(mail.html), 'the Monday run looked for the MLS copy and said so');

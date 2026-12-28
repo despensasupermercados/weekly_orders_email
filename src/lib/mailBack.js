@@ -144,7 +144,10 @@ export function whyNotRead(outcome, to) {
   }
   if (outcome.kind === 'mls') {
     if (outcome.loaded) return null;
-    return { headline: 'We could not read your Azamara MLS.', why: `${outcome.reason || 'The file did not pass our checks.'} Nothing was changed.`,
+    // A workbook that would not open is named as such. Without this the reply
+    // said "no row had the SHIP and DELIVERY DATE TO BWS columns" about a file
+    // the Worker never got to read, and Ray would have checked his columns.
+    return { headline: 'We could not read your Azamara MLS.', why: `${cantOpen ? `${cantOpen} ` : ''}${outcome.reason || 'The file did not pass our checks.'} Nothing was changed.`,
       todo: 'Check the Ship Load Date and Delivery Date to BWS columns and send Azamara MLS 2025.xlsx again to azamara@cims.work.' };
   }
   if (outcome.kind === 'ignored') {

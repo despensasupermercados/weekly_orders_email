@@ -762,6 +762,11 @@ export default {
       `weekly run: ${act.length} actionable of ${rows.length} eligible voyages` +
       (stale.length ? `, ${stale.length} past the cut-off by more than ${MISSED_CREW_DAYS} days (escalation, not the crew's)` : '') +
       (gaps.length ? `, ${gaps.length} delivery gaps on ships with no schedule` : '') +
+      // THE STOCKOUTS TOO. The subject line counted them and this line did not:
+      // 28 Dec 2026 read "0 actionable ... 2 delivery gaps ... 7 ships asked"
+      // beside a subject of "21 to fix" - the 12 items running out on 6 ships
+      // were in the email and absent from its record.
+      (runsOut.length ? `, ${runsOut.length} items running out on ${new Set(runsOut.map((f) => normShip(f.ship))).size} ships` : '') +
       (ask.length ? `, ${ask.length} ships asked for their ordering schedule` : '') +
       (faults.length ? `, ${faults.length} unusable rows (engineering)` : '') +
       // WHAT THE RUN COULD NOT DO GOES IN THE SAME LINE the watchdog already

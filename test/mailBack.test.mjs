@@ -169,6 +169,19 @@ for (const [label, msg, opts, why] of [
   assert.equal(t.uploads.length, 1, 'the MLS is filed');
 }
 
+// 6b. A workbook that will not open, at azamara@: the reply says so, not "no row had the columns".
+{
+  const t = env();
+  // A zip header on garbage: the one shape XLSX.read refuses outright (plain
+  // text it reads as a one-cell sheet, which is "no row had the columns").
+  const junk = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  await worker.email(message([['Azamara MLS 2025.xlsx', junk]], { from: 'Ray.Guerra@dg3.com', to: 'azamara@cims.work', subject: 'Azamara MLS' }), t.e);
+  assert.ok(t.notes.some((n) => /^Azamara MLS REFUSED/.test(n)), `refused: ${t.notes.join(' || ')}`);
+  assert.equal(t.mails.length, 1, t.notes.join(' || '));
+  assert.match(t.mails[0].html, /We could not open this file: Azamara MLS 2025\.xlsx\. Send the original Excel file/);
+  assert.equal(t.uploads.length, 1, 'filed all the same');
+}
+
 // 7. Cabinet failures are logged for the night check, and never bounce the mail.
 {
   const t = env({ key: null });
