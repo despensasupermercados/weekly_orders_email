@@ -30,6 +30,7 @@ export const itemFilter = (a) => `(
 const ITEM_FILTER = itemFilter('p');
 
 export const HORIZON_DAYS = 120;
+const daysAhead = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 
 // THE USAGE WE PLAN ON IS LAST MONTH'S. Ray, 12 Oct 2026, in writing: "the
 // usage used was from last month". His projection sheets agree on 42 of 44
@@ -51,7 +52,9 @@ export const HORIZON_DAYS = 120;
 // 12 Oct for the Solstice radiant and Freedom yellow rows Ray struck; it is back
 // on his newer word, in both apps the same day (cims-hon planningRate, v52).
 // A zero or unmeasured last month still falls to the average.
-const RATE = 'CASE WHEN a.lastm > 0 AND a.avg3 > 0 THEN MAX(a.lastm, a.avg3) ELSE COALESCE(NULLIF(a.lastm, 0), a.avg3) END';
+// A last month at or below zero is no figure (spike.js rateWithout says the
+// same): read as -3 it made the item vanish from the check (audit, 28 Dec 2026).
+const RATE = 'CASE WHEN a.lastm > 0 AND a.avg3 > 0 THEN MAX(a.lastm, a.avg3) WHEN a.lastm > 0 THEN a.lastm ELSE a.avg3 END';
 
 // FLOOR-MODEL TONER IS PLANNED ON SIX MONTHS, NOT ONE. Ray, 22 Oct 2026, asked
 // whether floor-model toner and waste bottles (TN324, TN514, TNP75, TNP79,
@@ -289,6 +292,7 @@ export async function fleetRunway(hon, today, opts = {}) {
         FROM schedule_order s
        WHERE ${eligible('s')}
          AND s.due_date >= ?4
+         AND s.due_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
          AND s.loading_delivery_date IS NOT NULL AND s.loading_delivery_date != ''
     )
     SELECT a.ship, substr(p.description, 1, 34) item, p.description description, p.par_qty, p.brand,
@@ -382,6 +386,7 @@ export async function fleetRunway(hon, today, opts = {}) {
         FROM schedule_order o
        WHERE ${eligible('o')}
          AND o.due_date >= ?1
+         AND o.due_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
          AND o.loading_delivery_date IS NOT NULL AND o.loading_delivery_date != ''`).bind(today).all()).results || []);
   const openBy = new Map();
   for (const o of openRows) {
@@ -496,7 +501,11 @@ export async function fleetRunway(hon, today, opts = {}) {
         nextLoading: r.next_eta || null,
         orderLands: cand.lands,
         orderUntil: cand.until,
-        horizonDays: opts.horizonDays ?? HORIZON_DAYS,
+        // THE WALK REACHES THE END OF THIS ORDER'S CYCLE. A fixed 120 days
+        // ended it before a quarterly Azamara cycle did: Journey's cyan, dry
+        // 9 May with the order landing 10 Mar and the next 11 Jun, read null
+        // on 28 Dec and on 4 Jan, and that order closed 5 Jan (audit).
+        horizonDays: Math.max(opts.horizonDays ?? HORIZON_DAYS, cand.until ? daysAhead(today, cand.until) + 1 : 0),
       });
       if (f) { order = cand; break; }
     }

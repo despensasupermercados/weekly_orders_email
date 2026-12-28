@@ -13,7 +13,9 @@
 export const AZ_SHIPS = ['Journey', 'Onward', 'Pursuit', 'Quest'];
 
 const GREEN = /green|c6efce|a9d08e|92d050|00b050|b6d7a8|d9ead3/i;
-const RED_FONT = /color:\s*(red|#(ff0000|c00000|e00000|cc0000))/i;
+// `color:` not preceded by `background-`: a red FILL is not a red FONT (a
+// red-filled cell set date_changed until 28 Dec 2026 - audit).
+const RED_FONT = /(?:^|[^-\w])color:\s*(red|#(ff0000|c00000|e00000|cc0000))/i;
 
 const norm = (s) => String(s == null ? '' : s).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -29,22 +31,35 @@ const MONTH_NUM = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug:
 export function toIso(v) {
   if (v == null || v === '') return null;
   if (v instanceof Date && !isNaN(v)) return v.toISOString().slice(0, 10);
-  const s = norm(v);
+  // A time after the date ("10/2/2026 12:00:00 AM", a datetime-formatted cell
+  // pasted into Outlook) says nothing about the day: dropped before reading.
+  const s = norm(v).replace(/\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M)?$/i, '');
   const pad = (x) => String(x).padStart(2, '0');
+  // A MONTH OF 18 OR A 30 FEB IS NOT A DATE. '18/12/2026' read as 2026-18-12
+  // and its lead days as NaN, bound to D1 mid-swap (audit, 28 Dec 2026). The
+  // parts must make the calendar day they claim, or the cell is "a word".
+  const valid = (y, mo, d) => {
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d
+      ? `${y}-${pad(mo)}-${pad(d)}` : null;
+  };
   const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); // 10/2/2026 (US order)
-  if (m) return `${m[3]}-${pad(m[1])}-${pad(m[2])}`;
+  if (m) return valid(Number(m[3]), Number(m[1]), Number(m[2]));
   // 10/2/26: Excel's DEFAULT Short Date (numFmtId 14) as SheetJS renders it.
   // The strict parser of 17 Sep dropped this form and an attached MLS
   // workbook would have parsed to 0 rows and been refused (review, 18 Sep).
   const m2 = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2})$/);
-  if (m2) return `20${m2[3]}-${pad(m2[1])}-${pad(m2[2])}`;
+  if (m2) return valid(2000 + Number(m2[3]), Number(m2[1]), Number(m2[2]));
   // 2-Oct-2026, 02-Oct-26: a year is present, so it is a date, not a guess.
   const m3 = s.match(/^(\d{1,2})[- ]([A-Za-z]{3})[- ](\d{2}|\d{4})$/);
   if (m3 && MONTH_NUM[m3[2].toLowerCase()]) {
     const y = m3[3].length === 2 ? 2000 + Number(m3[3]) : Number(m3[3]);
-    return `${y}-${pad(MONTH_NUM[m3[2].toLowerCase()])}-${pad(m3[1])}`;
+    return valid(y, MONTH_NUM[m3[2].toLowerCase()], Number(m3[1]));
   }
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const [y, mo, d] = s.slice(0, 10).split('-').map(Number);
+    return valid(y, mo, d);
+  }
   const n = Number(s); // Excel serial
   if (isFinite(n) && n > 20000 && n < 80000) {
     return new Date(Date.UTC(1899, 11, 30) + n * 86400000).toISOString().slice(0, 10);
@@ -71,7 +86,9 @@ export function rowsFromHtml(html) {
         inner.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' ')
              .replace(/&nbsp;|&#160;|&#xa0;|&ensp;|&emsp;|&thinsp;|&#8203;|&#x200b;/gi, ' ').replace(/&amp;/gi, '&')
       );
-      const bg = (attrs.match(/background(?:-color)?:\s*([^;"']+)/i) || [])[1] || '';
+      // The fill: a style background, or Excel's own bgcolor= attribute on the
+      // cell (read as 'raised' for a confirmed PO until 28 Dec 2026 - audit).
+      const bg = (attrs.match(/background(?:-color)?:\s*([^;"']+)/i) || attrs.match(/\bbgcolor\s*=\s*"?([^"'\s>]+)/i) || [])[1] || '';
       cells.push({ text, green: GREEN.test(bg), red: RED_FONT.test(attrs) || RED_FONT.test(inner) });
     }
     if (cells.length) out.push(cells);
@@ -176,7 +193,8 @@ export function parseAzamaraRows(rows) {
 
     const at = (k) => (idx[k] == null ? null : cells[idx[k]]);
     const shipCell = at('ship');
-    const ship = norm(shipCell && shipCell.text);
+    // "Azamara Journey" is Journey: the brand before the name is not a ship.
+    const ship = norm(shipCell && shipCell.text).replace(/^azamara\s+/i, '');
     // Skips the solid black separator rows and the trailing blank placeholder rows.
     if (!AZ_SHIPS.some((s) => s.toLowerCase() === ship.toLowerCase())) {
       // A HEADER CAN TAKE TWO ROWS. On Ray's live sheet "Month" and "PO Number"
@@ -254,8 +272,11 @@ export function parseAzamaraRows(rows) {
   const out = pick ? pick[1].rows.slice() : [];
   out.sheet = pick ? pick[0] : null;
   out.ignoredSheets = groups.filter(([name]) => !pick || name !== pick[0]).map(([name]) => name);
-  out.cancelled = pick ? pick[1].cancelled : [];
-  out.undated = pick ? pick[1].undated : [];
+  // No sheet gave a row: name what every sheet skipped, so the refusal says
+  // what it saw (it named nothing until 28 Dec 2026 - audit).
+  const all = [...bySheet.values()];
+  out.cancelled = pick ? pick[1].cancelled : all.flatMap((g) => g.cancelled);
+  out.undated = pick ? pick[1].undated : all.flatMap((g) => g.undated);
   return out;
 }
 
@@ -272,36 +293,44 @@ export function notesFromBody(text) {
   return out.slice(0, 20);
 }
 
+// One loading's VALUES and its twelve bound values, in the same order.
+const ROW_SQL = "(?, ?, 'AZAMARA BWS', 'monthly', ?, ?, ?, ?, date(?, '-3 day'), ?, ?, ?, ?, ?)";
+export const ROW_PARAMS = 12;
+export const ROWS_PER_INSERT = Math.floor(100 / ROW_PARAMS); // D1 binds at most 100 values a statement
+function rowValues(r, source, today) {
+  const lead = r.loading_delivery_date
+    ? Math.round((Date.parse(r.loading_delivery_date) - Date.parse(r.due_date)) / 86400000)
+    : null;
+  const status = r.due_date < today ? 'past_ct' : 'on_track';
+  return [
+    r.ship, r.po_number, r.loading_port, r.loading_delivery_date,
+    Number.isFinite(lead) ? lead : null, r.due_date, r.due_date, status, source,
+    r.po_number, r.po_state, r.date_changed,
+  ];
+}
+
 export async function saveAzamara(db, rows, source) {
   if (!rows.length) return { written: 0, missing: 0 };
-  // Park the previous publication rather than deleting it, so a moved due date
-  // stays comparable until the new set is safely in.
-  await db.prepare(
-    "UPDATE schedule_order SET source = 'azamara-mls:prev' WHERE source = 'azamara-mls'"
-  ).run();
-
-  const stmt = db.prepare(
-    `INSERT INTO schedule_order
-       (ship, voyage, mot, cadence, loading_port, loading_delivery_date,
-        total_lead_days, due_date, must_be_in_ct_by, status, source,
-        po_number, po_state, date_changed)
-     VALUES (?, ?, 'AZAMARA BWS', 'monthly', ?, ?, ?, ?, date(?, '-3 day'), ?, ?, ?, ?, ?)`
-  );
-
+  // ONE TRANSACTION. Park the old set, insert the new one, drop the parked
+  // set - all in a single db.batch(), which D1 runs as one transaction: a
+  // failure anywhere leaves the old set live and untouched. Until 28 Dec 2026
+  // the inserts went in batches of 50, each its own transaction, so a failure
+  // on the second left 50 new rows live beside 155 parked ones - a state night
+  // check 4 then read as "swap done, parked rows are orphans" and deleted,
+  // leaving the Monday email 50 of Ray's 155 loadings (audit).
   const today = new Date().toISOString().slice(0, 10);
-  const batch = rows.map((r) => {
-    const lead = r.loading_delivery_date
-      ? Math.round((Date.parse(r.loading_delivery_date) - Date.parse(r.due_date)) / 86400000)
-      : null;
-    const status = r.due_date < today ? 'past_ct' : 'on_track';
-    return stmt.bind(
-      r.ship, r.po_number, r.loading_port, r.loading_delivery_date,
-      lead, r.due_date, r.due_date, status, source,
-      r.po_number, r.po_state, r.date_changed
-    );
-  });
-  for (let i = 0; i < batch.length; i += 50) await db.batch(batch.slice(i, i + 50));
-
-  await db.prepare("DELETE FROM schedule_order WHERE source = 'azamara-mls:prev'").run();
+  const stmts = [db.prepare("UPDATE schedule_order SET source = 'azamara-mls:prev' WHERE source = 'azamara-mls'")];
+  for (let i = 0; i < rows.length; i += ROWS_PER_INSERT) {
+    const chunk = rows.slice(i, i + ROWS_PER_INSERT);
+    stmts.push(db.prepare(
+      `INSERT INTO schedule_order
+         (ship, voyage, mot, cadence, loading_port, loading_delivery_date,
+          total_lead_days, due_date, must_be_in_ct_by, status, source,
+          po_number, po_state, date_changed)
+       VALUES ${chunk.map(() => ROW_SQL).join(', ')}`
+    ).bind(...chunk.flatMap((r) => rowValues(r, source, today))));
+  }
+  stmts.push(db.prepare("DELETE FROM schedule_order WHERE source = 'azamara-mls:prev'"));
+  await db.batch(stmts);
   return { written: rows.length, missing: rows.filter((r) => r.po_state === 'none').length };
 }

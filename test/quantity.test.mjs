@@ -14,7 +14,9 @@ assert.equal(colourOf('TONER TN 626 Y'), 'yellow');
 assert.equal(colourOf('TONER TN-514K'), 'black');
 assert.equal(colourOf('WASTE TONER BOX WB-505'), null, 'a waste box has no colour');
 
-const toner = (c) => ({ description: `TONER CARTRIDGE TN-514${c}`, qty: 4 });
+// The press's toner (TN619/TN634). TN-514 is a floor model's and is no longer
+// read by the colour rule (28 Dec 2026).
+const toner = (c) => ({ description: `TONER CARTRIDGE TN-619${c}`, qty: 4 });
 const at = (findings, code) => findings.find((f) => f.code === code);
 
 // THE HEADLINE CASE. Three colours ordered, cyan absent. The order exists, has
@@ -47,7 +49,7 @@ const realOrder = [toner('K'), toner('C'), toner('M'), toner('Y'),
   { description: 'TONER SUCTION FILTER', qty: 1 }];
 assert.equal(analyseOrder({ ship: 'Apex', loading_delivery_date: '2026-10-09', lines: realOrder }).length, 0,
   'a complete order must stay silent even with a waste box and a toner filter on it');
-const realNoCyan = realOrder.filter((l) => !l.description.includes('514C'));
+const realNoCyan = realOrder.filter((l) => !l.description.includes('619C'));
 assert.equal(at(analyseOrder({ ship: 'Apex', loading_delivery_date: '2026-10-09', lines: realNoCyan }), 'MISSING_COLOUR').severity,
   'critical', 'a missing cyan must survive the waste box that used to mask it');
 

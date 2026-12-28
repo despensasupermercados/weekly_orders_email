@@ -443,7 +443,7 @@ async function ingestEmail(message, env) {
     // the MLS as well as pasting it, and a mail whose subject drifted may still
     // be identifiable by its filename.
     const attachments = attachmentsOf(raw);
-    const names = attachments.map((a) => a.filename).join(' ');
+    const names = attachments.map((a) => a.filename).join(', '); // a comma, so a name with a space stays one name
 
     // THE OBP CSV EXPORTS. obp-csv@cims.work routes here. The three files are
     // written from the OBP database every night and their names are the
@@ -465,6 +465,7 @@ async function ingestEmail(message, env) {
       await logIngest(env, message.from,
         `OBP CSV: inventory ${r.inventory} rows` +
         (r.inventory_ships ? ` / ${r.inventory_ships} ships, newest UpdateDate ${r.inventory_newest_update}` : '') +
+        (r.inventory_duplicates ? ` (${r.inventory_duplicates} duplicate ship+part rows, last kept)` : '') +
         `, intransit ${r.intransit} rows` +
         `, orders ${r.orders} rows` +
         (r.orders_unchanged ? ' (unchanged since the earlier mail, not rewritten)' : '') +

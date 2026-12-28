@@ -47,7 +47,7 @@ SELECT b.ship, b.part_number, b.description, '${month}',
        ${used}, 'computed'
   FROM weekly_obp_month_open b
   JOIN weekly_obp_month_open e
-    ON e.ship = b.ship AND e.part_number = b.part_number AND e.snapshot_date = '${nextOpen}'
+    ON e.ship = b.ship AND e.part_number = b.part_number AND substr(e.snapshot_date, 1, 7) = substr('${nextOpen}', 1, 7)
   LEFT JOIN (SELECT ship, part_number, SUM(accepted_qty) q
                FROM ${CSV_ORDERS}
               WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM ${CSV_ORDERS})
@@ -57,7 +57,7 @@ SELECT b.ship, b.part_number, b.description, '${month}',
   LEFT JOIN (${transfersOutSql(`'${month}-01'`)}
             ) x
     ON x.ship = b.ship AND x.part_number = b.part_number AND x.month = '${month}'
- WHERE b.snapshot_date = '${open}'
+ WHERE substr(b.snapshot_date, 1, 7) = substr('${open}', 1, 7)
    AND ${itemFilter('b')}
    AND ${used} >= 0
    AND NOT EXISTS (SELECT 1 FROM ${CSV_CONSUMPTION} z

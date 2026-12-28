@@ -183,17 +183,28 @@ export function isUsageExport(books, utils) {
 // THE MAIL-IN. Tries the newest month-opens on file, loads the month the
 // sheets match, writes it in one D1 batch (all or nothing). Returns what
 // happened for the ingest log; `refused` means nothing was written.
-export async function ingestUsageExport(hon, books, { utils, tries = MONTH_OPENS_TRIED } = {}) {
-  const dates = (await hon.prepare(
-    `SELECT DISTINCT snapshot_date FROM weekly_obp_month_open ORDER BY snapshot_date DESC LIMIT ?1`)
+// THE MONTH-OPENS ON FILE, BY MONTH, NOT BY ONE DATE: a ship first seen on
+// the 2nd keeps its opening count under the 2nd (obpCsv.js keepMonthOpen),
+// in the same month-open as the ships seen on the 1st. Each month is named
+// by its first day.
+export async function monthOpenDates(hon, tries = MONTH_OPENS_TRIED) {
+  return (await hon.prepare(
+    `SELECT DISTINCT substr(snapshot_date, 1, 7) || '-01' snapshot_date FROM weekly_obp_month_open ORDER BY 1 DESC LIMIT ?1`)
     .bind(tries).all()).results.map((r) => r.snapshot_date);
+}
+export async function monthOpenRows(hon, date) {
+  return (await hon.prepare(
+    `SELECT ship, part_number, on_hand FROM weekly_obp_month_open WHERE substr(snapshot_date, 1, 7) = substr(?1, 1, 7)`)
+    .bind(date).all()).results;
+}
+
+export async function ingestUsageExport(hon, books, { utils, tries = MONTH_OPENS_TRIED } = {}) {
+  const dates = await monthOpenDates(hon, tries);
   if (!dates.length) return { refused: 'no month-open count on file (weekly_obp_month_open is empty)' };
 
   const tried = [];
   for (const d of dates) {
-    const open = (await hon.prepare(
-      `SELECT ship, part_number, on_hand FROM weekly_obp_month_open WHERE snapshot_date = ?1`)
-      .bind(d).all()).results;
+    const open = await monthOpenRows(hon, d);
     const month = monthClosedBy(d);
     tried.push({ date: d, month, r: buildLoad({ workbooks: books, monthOpen: open, month, utils }) });
   }

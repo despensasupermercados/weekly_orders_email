@@ -32,23 +32,33 @@ function message(raw) {
     raw: new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }),
   };
 }
+// saveAzamara writes in ONE batch (28 Dec 2026): park, multi-row inserts, drop
+// the parked set. The fake records every statement's SQL and splits the
+// inserts back into rows of ROW_PARAMS values.
+import { ROW_PARAMS } from '../src/lib/azamaraMls.js';
 function fakeHon() {
-  const written = []; const notes = []; const sql = [];
+  const written = []; const notes = []; const sql = []; const batches = [];
   const hon = {
     prepare(s) {
-      const st = { args: [], bind(...a) { st.args = a; return st; },
+      const st = { sql: s, args: [], bind(...a) { st.args = a; return st; },
         async run() { sql.push(s); if (/INSERT INTO ingest_log/.test(s)) notes.push(st.args[2]); return { meta: { changes: 1 } }; },
         async all() { return { results: [] }; }, async first() { return null; } };
       return st;
     },
-    async batch(stmts) { for (const st of stmts) written.push(st.args); },
+    async batch(stmts) {
+      batches.push(stmts.length);
+      for (const st of stmts) {
+        sql.push(st.sql);
+        if (/INSERT INTO schedule_order/.test(st.sql)) for (let i = 0; i < st.args.length; i += ROW_PARAMS) written.push(st.args.slice(i, i + ROW_PARAMS));
+      }
+    },
   };
-  return { hon, written, notes, sql };
+  return { hon, written, notes, sql, batches };
 }
 
 // Four loadings, one without a Ship Load Date: three written, one named.
 {
-  const { hon, written, notes, sql } = fakeHon();
+  const { hon, written, notes, sql, batches } = fakeHon();
   await worker.email(message(rawMail([
     { ship: 'Journey', bws: '11/16/2026', load: '12/5/2026', po: 'PO1' },
     { ship: 'Onward', bws: '12/3/2026', load: '12/22/2026', po: '' },
@@ -57,8 +67,12 @@ function fakeHon() {
   ])), { HON: hon });
   assert.equal(written.length, 3, `the three rows with a loading date are written: ${JSON.stringify(written)}`);
   assert.ok(written.every((a) => a[3]), 'none of them with a null loading date');
-  assert.ok(sql.some((s) => /azamara-mls:prev/.test(s) && /UPDATE/.test(s)), 'the old set is parked first');
-  assert.ok(sql.some((s) => /DELETE FROM schedule_order WHERE source = 'azamara-mls:prev'/.test(s)), 'and cleared after the write');
+  // ONE TRANSACTION: park, insert, drop the parked set, in that order, in one batch.
+  assert.deepEqual(batches, [3], `one batch of park + 1 insert + delete: ${JSON.stringify(batches)}`);
+  const park = sql.findIndex((s) => /SET source = 'azamara-mls:prev' WHERE source = 'azamara-mls'/.test(s));
+  const ins = sql.findIndex((s) => /INSERT INTO schedule_order/.test(s));
+  const drop = sql.findIndex((s) => /DELETE FROM schedule_order WHERE source = 'azamara-mls:prev'/.test(s));
+  assert.ok(park >= 0 && ins > park && drop > ins, `parked, then written, then cleared, in one batch: ${park} ${ins} ${drop}`);
   const note = notes.find((n) => /^Azamara MLS \(from body\)/.test(n));
   assert.ok(note, `the ingest is logged: ${notes.join(' || ')}`);
   assert.match(note, /3 rows, 1 with no PO/);

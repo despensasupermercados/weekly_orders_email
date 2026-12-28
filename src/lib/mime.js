@@ -11,10 +11,38 @@
 
 const CRLF = /\r?\n/;
 
-function decodeQuotedPrintable(s) {
-  return s
-    .replace(/=\r?\n/g, '') // soft line breaks
-    .replace(/=([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+// QUOTED-PRINTABLE IS BYTES, NOT CHARACTERS. Outlook writes a UTF-8 body as
+// QP, so an en dash is =E2=80=93 and a non-breaking space =C2=A0. Decoded a
+// byte at a time into characters they read "â\u0080\u0093" and "Â ": a port
+// written wrong, and a ship cell "Journey" plus NBSP became "JourneyÂ", not a
+// ship, and its row was dropped uncounted (audit, 28 Dec 2026). Decode to
+// bytes, then read them in the part's charset.
+function qpBytes(s) {
+  const t = s.replace(/=\r?\n/g, ''); // soft line breaks
+  const out = [];
+  const enc = new TextEncoder();
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (c === 0x3d && /^[0-9A-Fa-f]{2}$/.test(t.slice(i + 1, i + 3))) { out.push(parseInt(t.slice(i + 1, i + 3), 16)); i += 2; continue; }
+    if (c < 0x80) { out.push(c); continue; }
+    // A character already decoded upstream (the raw mail is read as UTF-8
+    // text): keep its UTF-8 bytes, a surrogate pair as one character.
+    const pair = c >= 0xd800 && c <= 0xdbff && i + 1 < t.length;
+    out.push(...enc.encode(t.slice(i, i + (pair ? 2 : 1))));
+    if (pair) i++;
+  }
+  return Uint8Array.from(out);
+}
+function textIn(bytes, charset) {
+  try { return new TextDecoder(charset || 'utf-8').decode(bytes); }
+  catch (_) { return new TextDecoder('utf-8').decode(bytes); } // an unknown label reads as UTF-8
+}
+function charsetOf(head) {
+  const m = headerValue(head, 'Content-Type').match(/charset\s*=\s*"?([^";\s]+)"?/i);
+  return m ? m[1] : 'utf-8';
+}
+function decodeQuotedPrintable(s, charset = 'utf-8') {
+  return textIn(qpBytes(s), charset);
 }
 
 function base64Bytes(s) {
@@ -25,8 +53,8 @@ function base64Bytes(s) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
 }
-function decodeBase64(s) {
-  return new TextDecoder('utf-8').decode(base64Bytes(s));
+function decodeBase64(s, charset = 'utf-8') {
+  return textIn(base64Bytes(s), charset);
 }
 // The BYTES of a part, for a workbook attachment. Running an .xlsx through the
 // UTF-8 text decoder above replaces every invalid byte with U+FFFD, which is
@@ -34,14 +62,47 @@ function decodeBase64(s) {
 function bodyBytes(head, body) {
   const enc = headerValue(head, 'Content-Transfer-Encoding').toLowerCase();
   if (enc.startsWith('base64')) return base64Bytes(body);
-  return new TextEncoder().encode(enc.startsWith('quoted-printable') ? decodeQuotedPrintable(body) : body);
+  if (enc.startsWith('quoted-printable')) return qpBytes(body);
+  return new TextEncoder().encode(body);
 }
 
 function headerValue(head, name) {
   const m = head.match(
     new RegExp(`^${name}\\s*:\\s*([^\\r\\n]*(?:\\r?\\n[ \\t][^\\r\\n]*)*)`, 'im')
   );
-  return m ? m[1].replace(CRLF, ' ').trim() : '';
+  return m ? m[1].replace(/\r?\n[ \t]*/g, ' ').trim() : ''; // every fold, not the first
+}
+
+// AN ATTACHMENT NAME AS MAILERS WRITE IT. Exchange encodes any non-ASCII name
+// as an RFC 2047 word ("=?utf-8?B?...?="); Gmail and others use RFC 2231
+// ("filename*=utf-8''Azamara%20MLS.xlsx"). Read raw, the first kept its
+// encoded form (no .xlsx at the end: the workbook was never opened) and the
+// second was not a filename= at all, so the part was dropped (audit, 28 Dec
+// 2026). Both now read to the name Ray typed.
+function decodeWords(s) {
+  return String(s || '')
+    .replace(/(\?=)\s+(=\?)/g, '$1$2') // adjacent encoded words join without the space
+    .replace(/=\?([^?\s]+)\?([BbQq])\?([^?\s]*)\?=/g, (all, cs, enc, txt) => {
+      try { return textIn(/b/i.test(enc) ? base64Bytes(txt) : qpBytes(txt.replace(/_/g, ' ')), cs); }
+      catch (_) { return all; }
+    });
+}
+function paramOf(header, name) {
+  const h = String(header || '');
+  const ext = h.match(new RegExp(`(?:^|[;\\s])${name}\\*\\s*=\\s*"?([^";\\r\\n]+)"?`, 'i'));
+  if (ext) {
+    const m = ext[1].match(/^([^']*)'[^']*'(.*)$/);
+    const cs = m && m[1] ? m[1] : 'utf-8';
+    const v = m ? m[2] : ext[1];
+    const bytes = [];
+    for (let i = 0; i < v.length; i++) {
+      if (v[i] === '%' && /^[0-9A-Fa-f]{2}$/.test(v.slice(i + 1, i + 3))) { bytes.push(parseInt(v.slice(i + 1, i + 3), 16)); i += 2; }
+      else bytes.push(...new TextEncoder().encode(v[i]));
+    }
+    return textIn(Uint8Array.from(bytes), cs).trim();
+  }
+  const plain = h.match(new RegExp(`(?:^|[;\\s])${name}\\s*=\\s*"?([^";\\r\\n]+)"?`, 'i'));
+  return plain ? decodeWords(plain[1]).trim() : '';
 }
 
 function splitHeadBody(part) {
@@ -53,8 +114,8 @@ function splitHeadBody(part) {
 
 function decodeBody(head, body) {
   const enc = headerValue(head, 'Content-Transfer-Encoding').toLowerCase();
-  if (enc.startsWith('base64')) return decodeBase64(body);
-  if (enc.startsWith('quoted-printable')) return decodeQuotedPrintable(body);
+  if (enc.startsWith('base64')) return decodeBase64(body, charsetOf(head));
+  if (enc.startsWith('quoted-printable')) return decodeQuotedPrintable(body, charsetOf(head));
   return body; // 7bit / 8bit / binary / absent
 }
 
@@ -116,7 +177,7 @@ export function htmlPartOf(raw) {
   return html || plain;
 }
 
-export const _internals = { decodeQuotedPrintable, decodeBase64, headerValue };
+export const _internals = { decodeQuotedPrintable, decodeBase64, headerValue, decodeWords, paramOf };
 
 // Attachments, by filename and decoded bytes.
 //
@@ -142,11 +203,12 @@ export function attachmentsOf(raw) {
     if (/multipart\//i.test(pct)) { out.push(...attachmentsOf(part)); continue; }
 
     const disp = headerValue(ph, 'Content-Disposition');
-    const name =
-      (disp.match(/filename\s*=\s*"?([^";\r\n]+)"?/i) || [])[1] ||
-      (pct.match(/name\s*=\s*"?([^";\r\n]+)"?/i) || [])[1] || '';
-    // An inline text/html part is the message, not an attachment.
-    const isAttachment = /attachment/i.test(disp) || (name && !/^text\/(html|plain)/i.test(pct));
+    const name = paramOf(disp, 'filename') || paramOf(pct, 'name') || '';
+    // An inline text/html part is the message, not an attachment. A text part
+    // that CARRIES A FILE NAME with a file's extension is a file, whatever its
+    // disposition says: a CSV sent as text/plain inline was dropped (audit).
+    const isAttachment = /attachment/i.test(disp)
+      || (name && (!/^text\/(html|plain)/i.test(pct) || /\.(csv|xlsx?|xlsm|pdf|png|jpe?g|txt|docx?)$/i.test(name)));
     if (!isAttachment || !name) continue;
 
     out.push({

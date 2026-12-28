@@ -41,6 +41,11 @@ export const CSV_FILES = {
 // a truncated download or the wrong file, and writing it would make most of
 // the fleet read as empty. Refuse, log, keep yesterday's copy.
 export const MIN_INVENTORY_ROWS = 1000;
+// The in-transit file is refused when it holds under this share of the last
+// export's rows, once that export was at least the floor (1838-1893 rows a
+// night for 48 ships in Dec 2026).
+export const INTRANSIT_COLLAPSE_SHARE = 0.1;
+export const INTRANSIT_COLLAPSE_FLOOR = 100;
 export const KEEP_DAYS = 14;
 
 // THE ORDERS FILE IS CUMULATIVE. Every snapshot carries every receipt since
@@ -160,7 +165,7 @@ export const num = (v) => {
 // ignored.
 export function isObpCsvMail(names, _subject = '') {
   const n = String(names || '').toLowerCase();
-  return Object.values(CSV_FILES).some((f) => n.includes(f)) || /click[^ ]*\.csv/.test(n);
+  return Object.values(CSV_FILES).some((f) => n.includes(f)) || /click[^,]*\.csv/.test(n);
 }
 
 // THE CLICKS FILE (Miguel, 15 Oct 2026: "task the system to send a daily click table, mono and color, month-to-date, to
@@ -272,19 +277,23 @@ export const DDL = [
      PRIMARY KEY (ship, part_number, snapshot_date))`,
 ];
 
-// Copy today's export rows into CSV_MONTH_OPEN when this month has none yet.
-// Export rows only (source 'csv'): a mirror-fill row is the stale workbook's
-// figure, not OBP's count. Returns the number of rows kept (0 if the month
-// already had its opening count).
+// Copy today's export rows into CSV_MONTH_OPEN for every SHIP that has no
+// opening count for this month yet. Export rows only (source 'csv'): a
+// mirror-fill row is the stale workbook's figure, not OBP's count. Returns
+// the number of rows kept (0 when every ship in the file already has its
+// opening count for the month).
+// PER SHIP, NOT PER MONTH. Kept once per month, a 1st-of-month file cut to 24
+// ships by the connector would have left the other 28 with no opening count
+// for the month, for good, and the log would have said nothing (audit, 28 Dec
+// 2026). A ship first seen on the 2nd keeps its row under the 2nd: readers
+// take the month-open by month (substr(snapshot_date, 1, 7)), not by one date.
 async function keepMonthOpen(hon, today) {
   const month = String(today).slice(0, 7);
-  const have = await hon.prepare(
-    `SELECT COUNT(*) n FROM ${CSV_MONTH_OPEN} WHERE substr(snapshot_date, 1, 7) = ?`).bind(month).first();
-  if (have && Number(have.n) > 0) return 0;
   const r = await hon.prepare(
     `INSERT OR IGNORE INTO ${CSV_MONTH_OPEN} (ship, part_number, description, on_hand, update_date, snapshot_date)
      SELECT ship, part_number, description, on_hand, update_date, snapshot_date
-       FROM ${CSV_INVENTORY} WHERE snapshot_date = ? AND source = 'csv'`).bind(today).run();
+       FROM ${CSV_INVENTORY} WHERE snapshot_date = ?1 AND source = 'csv'
+        AND ship NOT IN (SELECT DISTINCT ship FROM ${CSV_MONTH_OPEN} WHERE substr(snapshot_date, 1, 7) = ?2)`).bind(today, month).run();
   return Number((r && r.meta && r.meta.changes) ?? (r && r.changes) ?? 0);
 }
 
@@ -303,12 +312,33 @@ async function runAll(hon, stmts) {
   }
 }
 
-async function replaceSnapshot(hon, table, records, snapshotDate, cols) {
+// `expected` is the row count a complete write leaves: the records, or fewer
+// when INSERT OR REPLACE collapses duplicate keys (the inventory export carried
+// 3825 rows for 3819 (ship, part) pairs on 28 Dec 2026).
+async function replaceSnapshot(hon, table, records, snapshotDate, cols, expected = records.length) {
   await hon.prepare(`DELETE FROM ${table} WHERE snapshot_date = ?`).bind(snapshotDate).run();
   const ph = cols.map(() => '?').join(',');
   const ins = hon.prepare(`INSERT OR REPLACE INTO ${table} (${cols.join(',')}) VALUES (${ph})`);
-  await runAll(hon, records.map((r) => ins.bind(...cols.map((c) => r[c] ?? null))));
+  // A WRITE THAT DIES PARTWAY LEAVES A SHORT SNAPSHOT THAT READS AS THE
+  // NEWEST: 100 of 1200 rows, and every ship not in them "has nothing aboard"
+  // (audit, 28 Dec 2026; the orders table had this guard, these two did not).
+  // Count it; if short, remove it so readers keep yesterday's whole one.
+  let failure = null;
+  try { await runAll(hon, records.map((r) => ins.bind(...cols.map((c) => r[c] ?? null)))); }
+  catch (e) { failure = e; }
+  const got = await hon.prepare(`SELECT COUNT(*) n FROM ${table} WHERE snapshot_date = ?`).bind(snapshotDate).first();
+  if (Number(got && got.n) !== expected) {
+    await hon.prepare(`DELETE FROM ${table} WHERE snapshot_date = ?`).bind(snapshotDate).run();
+    throw new Error(`${table}: wrote ${Number(got && got.n)} of ${expected} rows${failure ? ` (${String(failure.message || failure)})` : ''}, snapshot ${snapshotDate} removed`);
+  }
+  if (failure) throw failure;
   await hon.prepare(`DELETE FROM ${table} WHERE snapshot_date < date(?, '-${KEEP_DAYS} day')`).bind(snapshotDate).run();
+}
+
+// Best effort after a failed write: today's rows for this table must not be
+// read as the newest snapshot. Yesterday's whole one stays.
+async function dropSnapshot(hon, table, snapshotDate) {
+  try { await hon.prepare(`DELETE FROM ${table} WHERE snapshot_date = ?`).bind(snapshotDate).run(); } catch (_) { /* said in refused already */ }
 }
 
 // 18k rows one statement each is 360 round trips; several rows per INSERT cut
@@ -326,15 +356,15 @@ async function replaceSnapshotWide(hon, table, records, snapshotDate, cols, keep
   }
   // A write that dies partway leaves a short snapshot that would read as the
   // newest. Count it; if short, remove it so readers keep yesterday's whole one.
-  try {
-    await runAll(hon, stmts);
-  } finally {
-    const got = await hon.prepare(`SELECT COUNT(*) n FROM ${table} WHERE snapshot_date = ?`).bind(snapshotDate).first();
-    if (Number(got && got.n) !== records.length) {
-      await hon.prepare(`DELETE FROM ${table} WHERE snapshot_date = ?`).bind(snapshotDate).run();
-      throw new Error(`${table}: wrote ${Number(got && got.n)} of ${records.length} rows, snapshot ${snapshotDate} removed`);
-    }
+  let failure = null;
+  try { await runAll(hon, stmts); }
+  catch (e) { failure = e; }
+  const got = await hon.prepare(`SELECT COUNT(*) n FROM ${table} WHERE snapshot_date = ?`).bind(snapshotDate).first();
+  if (Number(got && got.n) !== records.length) {
+    await hon.prepare(`DELETE FROM ${table} WHERE snapshot_date = ?`).bind(snapshotDate).run();
+    throw new Error(`${table}: wrote ${Number(got && got.n)} of ${records.length} rows${failure ? ` (${String(failure.message || failure)})` : ''}, snapshot ${snapshotDate} removed`);
   }
+  if (failure) throw failure;
   await hon.prepare(`DELETE FROM ${table} WHERE snapshot_date < date(?, '-${keepDays} day')`).bind(snapshotDate).run();
 }
 
@@ -447,12 +477,18 @@ export async function ingestObpCsv(hon, attachments, today) {
   }
   await ensureTables(hon);
 
-  if (inv) {
+  // EACH FILE FENCED. A throw from one file (D1 overloaded mid-write) used to
+  // escape email() as a bounce to Power Automate and stop the other files in
+  // the same mail from being read (audit, 28 Dec 2026). Now it is named in
+  // `refused`, today's partial rows are dropped, and the next file is read.
+  if (inv) try {
     const raw = parseCsv(textOf(inv));
     const rows = mapInventory(raw, today).map((r) => ({ ...r, source: 'csv' }));
     const miss = missingHeaders(raw, 'inventory');
     const blank = rows.filter((r) => r.on_hand == null).length;
     const total = rows.reduce((a, r) => a + (r.on_hand || 0), 0);
+    // The rows a complete write leaves: one per (ship, part) under the PRIMARY KEY.
+    const keys = new Set(rows.map((r) => `${r.ship}|${r.part_number}`)).size;
     if (miss.length) {
       out.refused.push(`${CSV_FILES.inventory}: column(s) ${miss.join(', ')} not in the header - the export format changed, not written`);
     } else if (rows.length < MIN_INVENTORY_ROWS) {
@@ -462,26 +498,41 @@ export async function ingestObpCsv(hon, attachments, today) {
     } else if (total === 0) {
       out.refused.push(`${CSV_FILES.inventory}: every Quantity is 0 or blank across ${rows.length} rows - not a real inventory, not written`);
     } else {
-      await replaceSnapshot(hon, CSV_INVENTORY, rows, today, INV_COLS);
+      await replaceSnapshot(hon, CSV_INVENTORY, rows, today, INV_COLS, keys);
       // Never let keeping the month's opening count cost the day's ingest.
       try {
         const kept = await keepMonthOpen(hon, today);
         if (kept) out.month_open = kept;
       } catch (e) { out.refused.push(`month-open copy threw: ${String((e && e.message) || e)}`); }
       out.inventory = rows.length;
+      // Two rows for one (ship, part) keep the LAST one's count (INSERT OR
+      // REPLACE); the file's count is logged, so say how many rows that lost.
+      if (keys < rows.length) out.inventory_duplicates = rows.length - keys;
       out.inventory_ships = new Set(rows.map((r) => r.ship)).size;
       out.inventory_newest_update = rows.reduce((m, r) => (r.update_date && r.update_date > m ? r.update_date : m), '');
     }
+  } catch (e) {
+    out.refused.push(`${CSV_FILES.inventory} threw: ${String((e && e.message) || e)}`);
+    await dropSnapshot(hon, CSV_INVENTORY, today);
   }
-  if (tr) {
+  if (tr) try {
     const rawTr = parseCsv(textOf(tr));
     const rows = mapIntransit(rawTr, today).map((r) => ({ ...r, source: 'csv' }));
     const dated = rows.filter((r) => r.eta_date);
     const missTr = missingHeaders(rawTr, 'intransit');
+    // A FLEET FILE THAT COLLAPSED. The in-transit export has no fixed size, so
+    // it is judged against the last export: one row where there were 600
+    // yesterday is a cut file, not an empty pipeline (audit, 28 Dec 2026).
+    const prev = await hon.prepare(
+      `SELECT COUNT(*) n FROM ${CSV_INTRANSIT} WHERE source = 'csv'
+          AND snapshot_date = (SELECT MAX(snapshot_date) FROM ${CSV_INTRANSIT} WHERE snapshot_date < ?1 AND source = 'csv')`).bind(today).first();
+    const prevN = Number(prev && prev.n) || 0;
     if (missTr.length) {
       out.refused.push(`${CSV_FILES.intransit}: column(s) ${missTr.join(', ')} not in the header - the export format changed, not written`);
     } else if (!rows.length) {
       out.refused.push(`${CSV_FILES.intransit} parsed to 0 rows - not written`);
+    } else if (prevN >= INTRANSIT_COLLAPSE_FLOOR && rows.length < prevN * INTRANSIT_COLLAPSE_SHARE) {
+      out.refused.push(`${CSV_FILES.intransit} parsed to ${rows.length} rows against ${prevN} in the last export - a cut file, not written`);
     } else if (dated.length < rows.length / 2) {
       out.refused.push(`${CSV_FILES.intransit}: only ${dated.length} of ${rows.length} rows carry a readable ShipProvDate - the export format may have changed, not written`);
     } else {
@@ -489,6 +540,9 @@ export async function ingestObpCsv(hon, attachments, today) {
       out.intransit = rows.length;
       out.intransit_undated = rows.length - dated.length;
     }
+  } catch (e) {
+    out.refused.push(`${CSV_FILES.intransit} threw: ${String((e && e.message) || e)}`);
+    await dropSnapshot(hon, CSV_INTRANSIT, today);
   }
   // Orders last, and fenced: a bad receipts file must never cost the stock
   // figures the Monday email is built from. No mirror fill - the mirror's

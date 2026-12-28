@@ -205,7 +205,14 @@ export function classifyAll(rows, today) {
           ? days(nextCovered.loading_delivery_date, r.loading_delivery_date)
           : null;
         const coveredSoon = forwardGap !== null && forwardGap <= MAX_GAP_DAYS;
-        const atRisk = coveredSoon ? false : (gap === null || gap > MAX_GAP_DAYS);
+        // EVERY AZAMARA LOADING NEEDS ITS PO. Miguel, 24 Sep 2026: a voyage
+        // with no PO is an issue and gets warned, even in a ship's usual skip
+        // slot. Ray's MLS lists the loadings he will make, not every voyage,
+        // so the every-other-loading pattern does not exist there; read
+        // through the gap test, Journey's 10 Mar loading with no PO sat 23
+        // days after the PO'd 15 Feb one and was "skippable" (audit, 28 Dec
+        // 2026) while the same email told the crew to add toner to it.
+        const atRisk = azamara ? true : (coveredSoon ? false : (gap === null || gap > MAX_GAP_DAYS));
         // AN AZAMARA ROW OPENS ITS WINDOW A WEEK BEFORE THE ON-OBP DATE, not a
         // week before the BWS date. The order must be on OBP a month before
         // BWS (Ray 28 Nov, Miguel 1 Dec 2026); keyed on BWS, the row first

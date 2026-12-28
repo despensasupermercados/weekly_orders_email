@@ -559,3 +559,24 @@ console.log('ok - watchdog: the ship-name join is checked against the in-transit
   assert.match(f[0].detail, /Usage export REFUSED: matches none/);
   console.log('ok - watchdog: a refused usage export is critical');
 }
+
+// A SWAP THAT DIED MID-WRITE (audit, 28 Dec 2026): 155 rows parked, 50 of the
+// new set live. The parked set is the fuller copy. Until now any live row read
+// as "swap done" and the 155 were deleted, leaving the email 50 loadings.
+{
+  const only = [];
+  const partial = await runWatchdog(
+    { HON: fakeDb([...withRow("'azamara-mls:prev'", { n: 155 }), ['COUNT(*) live', { live: 50 }]], only) },
+    TODAY, { repair: true });
+  assert.ok(partial.repairs.some((r) => /restored 155 parked azamara-mls:prev rows and removed 50 partial new rows/.test(r)), `the fuller copy is restored: ${JSON.stringify(partial.repairs)}`);
+  const del = only.findIndex((s) => s.startsWith("DELETE FROM schedule_order WHERE source = 'azamara-mls'") && !/prev/.test(s));
+  const upd = only.findIndex((s) => s.startsWith("UPDATE schedule_order SET source = 'azamara-mls' WHERE source = 'azamara-mls:prev'"));
+  assert.ok(del >= 0 && upd > del, `the partial live rows go first, then the parked set comes back: ${del} ${upd}`);
+  assert.ok(!only.some((s) => s.startsWith("DELETE FROM schedule_order WHERE source = 'azamara-mls:prev'")), 'the parked set is never deleted');
+  const said = await runWatchdog(
+    { HON: fakeDb([...withRow("'azamara-mls:prev'", { n: 155 }), ['COUNT(*) live', { live: 50 }]]) },
+    TODAY, { repair: false });
+  const f = said.findings.find((x) => x.check === 'orphan_rows');
+  assert.ok(f && f.severity === 'critical' && /beside only 50 live/.test(f.detail), `with repair off it is a critical: ${JSON.stringify(f)}`);
+  console.log('ok - watchdog: a swap that died mid-write has its fuller parked copy restored and the partial new rows removed');
+}

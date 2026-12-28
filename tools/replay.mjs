@@ -22,6 +22,7 @@
 //   par.json    par
 //   sched.json  schedule_order
 //   obp.json    weekly_obp_consumption (optional: Ray's monthly figures)
+//   orders.json weekly_obp_order       (optional; without it transfers are not netted and form B is not read)
 //   *.sql       optional INSERTs run after loading, e.g. tools/ray-export.mjs output
 // Nothing here touches D1. It reads files and writes stdout.
 
@@ -78,6 +79,7 @@ const counts = {
   par: load('par', 'par.json'),
   schedule_order: load('schedule_order', 'sched.json'),
   weekly_obp_consumption: load('weekly_obp_consumption', 'obp.json', false),
+  weekly_obp_order: load('weekly_obp_order', 'orders.json', false),
 };
 for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) db.exec(fs.readFileSync(path.join(dir, f), 'utf8'));
 counts.weekly_obp_consumption = db.prepare('SELECT COUNT(*) n FROM weekly_obp_consumption').get().n;
@@ -105,4 +107,5 @@ const out = r.findings.map((f) => ({
 console.log(JSON.stringify(out, null, 1));
 if (html) fs.writeFileSync(html, renderWeekly([], [], today, { runsOut: r.findings, gaps: [], schedules: [], checked: [] }));
 console.error(`loaded ${JSON.stringify(counts)}`);
+if (r.short && r.short.length) console.error(`short: ${JSON.stringify(r.short)}`);
 console.error(`${out.length} findings as of ${today}; ${r.measured} items measured; usage source ${r.source?.consumption ?? 'n/a'}`);

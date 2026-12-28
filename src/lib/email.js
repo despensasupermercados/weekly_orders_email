@@ -15,6 +15,7 @@ import { mastRows } from '../cims-mast.js';
 import { byFleetOrder } from './fleetStatus.js';
 import { byDueDate, deadlineOf, isFloorModel } from './runway.js';
 import { normShip } from './fleet.js';
+import { WINDOW_DAYS } from './due.js';
 import { CREW_LINE, STATUS } from './scheduleStatus.js';
 // Ship names do not agree across sources ("Allure of the Seas" / "Allure");
 // the send planner groups by normShip, so every per-ship filter here must too.
@@ -37,15 +38,21 @@ const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 // have already lived or can count to on your fingers, and on a ship - where the
 // date blurs and the day does not - it is the only half of the date that means
 // anything without a calendar. Miguel asked for this format by name.
+// A DATE THAT IS NOT A DATE MUST NOT KILL THE SEND. schedule_order is
+// cims-hon's ingest and a '1/4/2027' can reach here; dowOf threw on it, and
+// renderWeekly runs outside every try, so one bad date would have lost the
+// whole Monday send for every ship (audit, 28 Dec 2026). A non-ISO value is
+// printed as it is, never looked up.
+const ISO = /^\d{4}-\d{2}-\d{2}/;
 const dowOf = (isoDate) => {
-  if (!isoDate) return '';
+  if (!isoDate || !ISO.test(String(isoDate))) return '';
   const [y, m, d] = isoDate.split('-').map(Number);
   return DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
 };
 // "Wed 23" - inside the seven-day window, where the month is never in doubt.
-const fmtDow = (isoDate) => (isoDate ? `${dowOf(isoDate)} ${Number(isoDate.slice(8, 10))}` : '');
+const fmtDow = (isoDate) => (!isoDate ? '' : !ISO.test(String(isoDate)) ? esc(isoDate) : `${dowOf(isoDate)} ${Number(isoDate.slice(8, 10))}`);
 // "Wed 23 Sep" - anywhere the date could be next month or later.
-const fmtDowFull = (isoDate) => (isoDate ? `${fmtDow(isoDate)} ${MONTHS[Number(isoDate.slice(5, 7)) - 1]}` : '');
+const fmtDowFull = (isoDate) => (!isoDate ? '' : !ISO.test(String(isoDate)) ? esc(isoDate) : `${fmtDow(isoDate)} ${MONTHS[Number(isoDate.slice(5, 7)) - 1]}`);
 
 // WHICH COPY OF RAY'S MLS THE AZAMARA DATES CAME FROM, AND HOW OLD IT IS.
 // Ray edits the MLS in place on his OneDrive; this Worker sees only what is
@@ -94,6 +101,13 @@ function dateBlock(isoDate, fg, bg, label = '') {
   const cap = label
     ? `<div style="font-family:${FB};font-size:8px;font-weight:700;letter-spacing:1px;color:${fg};line-height:1.2;padding-bottom:2px;">${label}</div>`
     : '';
+  if (!ISO.test(String(isoDate))) {
+    // Not a date we can read: the tile says so and shows the value, and the
+    // rest of the email still goes out.
+    return `<td width="62" bgcolor="${bg}" style="background:${bg};width:62px;padding:6px 4px;text-align:center;vertical-align:top;">${cap}
+<div style="font-family:${FB};font-size:9px;font-weight:700;color:${fg};line-height:1.3;">DATE NOT READ<br>${esc(String(isoDate).slice(0, 12))}</div>
+</td>`;
+  }
   return `<td width="62" bgcolor="${bg}" style="background:${bg};width:62px;padding:6px 4px;text-align:center;vertical-align:top;">${cap}
 <div style="font-family:${FB};font-size:10px;font-weight:700;letter-spacing:1.2px;color:${fg};line-height:1.2;">${dowOf(isoDate).toUpperCase()}</div>
 <div style="font-family:${FH};font-size:24px;font-weight:700;color:${fg};line-height:1.1;">${Number(isoDate.slice(8, 10))}</div>
@@ -198,7 +212,7 @@ function rowHtml(row, i) {
 // biweekly cadence, which is the thing nobody believes until they see their own
 // loadings sitting 25 to 28 days apart. It also makes an expired schedule
 // visible as empty months rather than as silence.
-const MON_LABEL = (d) => `${MONTHS[d.getMonth()]}`;
+const MON_LABEL = (d) => `${MONTHS[d.getUTCMonth()]}`; // UTC like the key beside it; local read 'Mar' for an April key west of Greenwich
 
 // Six months starting with the month `today` falls in.
 function monthKeys(today) {
@@ -271,9 +285,14 @@ function cellState(rowsThisMonth, gapsThisMonth) {
 function coverageHtml(all, today, forShip, shipName, gaps, deliveries) {
   const months = monthKeys(today);
   const keys = new Set(months.map((m) => m.key));
-  const scheduled = new Set(all.map((r) => r.ship));
+  // A SHIP WHOSE SCHEDULE HAS ENDED HAS NO NEXT SIX MONTHS ON IT. Only rows
+  // still ahead make a ship "scheduled" here - the test fallback.js applies
+  // before it reports that ship's in-transit gaps - and the names are compared
+  // normalised. Until 28 Dec 2026 a single 'past' row hid a ship's in-transit
+  // months while the gap section below drew on them (audit).
+  const scheduled = new Set(all.filter((r) => r.state !== 'past').map((r) => normShip(r.ship)));
   const fromTransit = (deliveries || [])
-    .filter((d) => d.date && !scheduled.has(d.ship))
+    .filter((d) => d.date && !scheduled.has(normShip(d.ship)))
     .map((d) => ({ ship: d.ship, loading_delivery_date: d.date, state: 'ORDERED', from_transit: true }));
   const rows = [...all, ...fromTransit].filter((r) => r.loading_delivery_date && keys.has(r.loading_delivery_date.slice(0, 7))
     && (!forShip || sameShip(r.ship, shipName)));
@@ -281,13 +300,17 @@ function coverageHtml(all, today, forShip, shipName, gaps, deliveries) {
   const readFromTransit = forShip && rows.every((r) => r.from_transit);
 
   const gapList = (gaps || []).filter((g) => !forShip || sameShip(g.ship, shipName));
-  const ships = [...new Set(rows.map((r) => r.ship))].sort(byFleetOrder);
+  // ONE ROW PER SHIP, whichever way a source spells it (the rule at the top
+  // of this file): grouped by normShip, named as the first row names it.
+  const nameOf = new Map();
+  for (const r of rows) if (!nameOf.has(normShip(r.ship))) nameOf.set(normShip(r.ship), r.ship);
+  const ships = [...nameOf.values()].sort(byFleetOrder);
 
   const built = ships.map((ship) => {
-    const by = monthsOf(rows.filter((r) => r.ship === ship));
+    const by = monthsOf(rows.filter((r) => sameShip(r.ship, ship)));
     const cells = months.map((mo) => cellState(
       by.get(mo.key) || [],
-      gapList.filter((g) => g.ship === ship && String(g.next_delivery || '').slice(0, 7) === mo.key)));
+      gapList.filter((g) => sameShip(g.ship, ship) && String(g.next_delivery || '').slice(0, 7) === mo.key)));
     return { ship, cells, needsEye: cells.some((c) => c && c.text) };
   });
 
@@ -839,7 +862,10 @@ export function renderWeekly(act, all, today, opts = {}) {
   // report looks at the next seven days, so it should say which seven: a crew
   // member who knows the window knows whether their date is inside it without
   // working anything out.
-  const last = new Date(Date.parse(today + 'T00:00:00Z') + 6 * 86400000).toISOString().slice(0, 10);
+  // The window ends where DUE NOW does: due.js calls a voyage due in
+  // WINDOW_DAYS "DUE NOW", so the header names that last day too. With a
+  // fixed six it read "to Sun 3 Jan" over a row due Mon 4 Jan (audit, 28 Dec).
+  const last = new Date(Date.parse(today + 'T00:00:00Z') + WINDOW_DAYS * 86400000).toISOString().slice(0, 10);
   const window = `${fmtDowFull(today)} to ${fmtDowFull(last)}`;
   const heading = forShip
     ? `${esc(shipName)} &mdash; ${todo} to do`

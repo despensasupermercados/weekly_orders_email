@@ -45,6 +45,11 @@ export const isConsumable = (description) => CONSUMABLE.test(String(description 
 
 export const MONTH_DAYS = 30;
 
+const nextMonthOf = (m) => {
+  const [y, mo] = String(m).split('-').map(Number);
+  return `${mo === 12 ? y + 1 : y}-${String(mo === 12 ? 1 : mo + 1).padStart(2, '0')}`;
+};
+
 // snapshots: [{ month:'2026-08', on_hand, receipts }] for ONE (ship, part).
 // Returns monthly usage, oldest first. The current month is excluded: it is
 // half-counted and reads as a collapse in consumption.
@@ -54,6 +59,9 @@ export function monthlyUsage(snapshots, currentMonth) {
     .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
   const out = [];
   for (let i = 1; i < rows.length; i++) {
+    // Adjacent months only: a count two months after the last is not one
+    // month's usage (the SQL `used` CTE has said so since 13 Oct 2026).
+    if (nextMonthOf(rows[i - 1].month) !== rows[i].month) continue;
     const used = Number(rows[i - 1].on_hand || 0) + Number(rows[i].receipts || 0) - Number(rows[i].on_hand || 0);
     // Negative usage is a data fault, not a negative burn - most often the
     // Pursuit failure mode, a mistyped ending inventory. Drop it rather than
@@ -191,6 +199,9 @@ export function runsOutFirst({ ship, item, onHand, rate, arrivals, today, nextLo
     severity: out <= (refill || out) ? 'critical' : 'warn',
     on_hand: Number(onHand || 0),
     rate: Math.round(rate * 10) / 10,
+    // The figure the quantity is planned on. The rounded one is for reading:
+    // planned on 1.2 instead of 7/6 a 51-day top-up read "add 3" for 2 (audit).
+    rate_exact: rate,
     stockout: out,
     next_loading: refill,
     arrive_first: arriveFirst,
@@ -265,8 +276,8 @@ export const RADIANT_MIN = 10;      // Ray 1 Sep Q20
 export const TONER_BUFFER_AZAMARA = 4; // Ray 28 Oct 2026: "print shop toners are consumption +4"
 export const AZAMARA_PAPER_SAFETY = 5; // Ray 28 Oct 2026: "paper is order per consumption plus 5 pieces as a safety net"
 
-const PRINT_SHOP_TONER = /\bTN(619|634)[A-Z]?\b/i;
-const MFD_TONER = /\b(TN324|TN514|TNP48|TNP75|TNP79|TN-?328)/i;
+export const PRINT_SHOP_TONER = /\bTN(619|634)[A-Z]?\b/i; // the press's toner; quantity.js reads the colour rule with it
+export const MFD_TONER = /\b(TN324|TN514|TNP48|TNP75|TNP79|TN-?328)/i; // the floor models' toner; quantity.js leaves it out of the press colour rule
 const WASTE_BOX_C4070 = /WASTE TONER BOX \(DG3\)/i;
 const MFD_WASTE = /WX-103|WB-P05|WASTE TONER BOTTLE|WASTE TONER BOX$/i;
 const PAPER_20LB = /20 LBS .* PAPER/i;
@@ -440,12 +451,13 @@ export function withQuantity(finding, { brand, parQty, due = null, lands = null,
   const cycleDays = lands && until && until > lands ? daysBetween(lands, until) : MONTH_DAYS;
   // What is aboard the morning the order lands: the shelf walked day by day
   // with every arrival before that day, floored at zero (balanceOn).
+  const rate = finding.rate_exact ?? finding.rate;
   const onHandAtLanding = lands && today
-    ? (balanceOn({ onHand: finding.on_hand, rate: finding.rate, arrivals, today, date: lands }) ?? 0)
+    ? (balanceOn({ onHand: finding.on_hand, rate, arrivals, today, date: lands }) ?? 0)
     : 0;
   // Match the rule on the FULL description: `item` is cut to 34 characters for
   // the email, and a long description can lose its part number in the cut.
-  const q = orderQuantity({ item: finding.description || finding.item, brand, rate: finding.rate, inTransit: coming, cycleDays, parQty, onHandAtLanding, port, nextPort });
+  const q = orderQuantity({ item: finding.description || finding.item, brand, rate, inTransit: coming, cycleDays, parQty, onHandAtLanding, port, nextPort });
   return {
     ...finding,
     order_due: due || null,

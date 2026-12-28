@@ -69,7 +69,11 @@ export function gapFindings(deliveries, today, opts = {}) {
     if (dates.length < 3) continue; // two points is not a rhythm
     const gaps = [];
     for (let i = 1; i < dates.length; i++) gaps.push(days(dates[i], dates[i - 1]));
-    const own = median(gaps);
+    // WITH EXACTLY TWO GAPS THE MEDIAN IS THEIR MEAN, so the longer can never
+    // be 1.5 times it: one skipped loading on a 28-day ship ([28, 56]) was
+    // never reported (audit, 28 Dec 2026). Two gaps: the shorter one is the
+    // ship's own interval. Three or more: the median, as before.
+    const own = gaps.length === 2 ? Math.min(...gaps) : median(gaps);
     const threshold = Math.max(minGap, Math.round(own * mult));
 
     for (let i = 1; i < dates.length; i++) {
@@ -128,7 +132,9 @@ export async function unscheduledGaps(hon, today, opts = {}) {
        AND ${src.intransit.etaOk('t')}
        -- a USABLE schedule: an eligible row still ahead. A ship whose schedule
        -- ended is no better off than one that never sent one (review, 17 Sep 2026).
-       AND t.ship NOT IN (SELECT DISTINCT ship FROM schedule_order WHERE ${ELIGIBLE} AND due_date >= ?1)
+       -- ship IS NOT NULL: one NULL in a NOT IN list makes the whole test NULL
+       -- for every row, and this check would read "all scheduled" (audit, 28 Dec 2026)
+       AND t.ship NOT IN (SELECT DISTINCT ship FROM schedule_order WHERE ${ELIGIBLE} AND due_date >= ?1 AND ship IS NOT NULL)
      ORDER BY t.ship, date`).bind(today).all()).results || [];
 
   if (!rows.length) {

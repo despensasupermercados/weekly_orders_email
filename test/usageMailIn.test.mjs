@@ -57,10 +57,10 @@ function fakeHon(opens = OPENS) {
       const st = { s, args: [], bind(...a) { st.args = a; return st; },
         async run() { if (/INSERT INTO ingest_log/.test(s)) notes.push(st.args[2]); return { meta: { changes: 1 } }; },
         async all() {
-          if (/SELECT DISTINCT snapshot_date FROM weekly_obp_month_open/.test(s)) {
+          if (/SELECT DISTINCT substr\(snapshot_date, 1, 7\) \|\| '-01' snapshot_date FROM weekly_obp_month_open/.test(s)) {
             return { results: Object.keys(opens).sort().reverse().slice(0, st.args[0]).map((d) => ({ snapshot_date: d })) };
           }
-          if (/FROM weekly_obp_month_open WHERE snapshot_date = \?1/.test(s)) return { results: opens[st.args[0]] || [] };
+          if (/FROM weekly_obp_month_open WHERE substr\(snapshot_date, 1, 7\) = substr\(\?1, 1, 7\)/.test(s)) return { results: opens[st.args[0]] || [] };
           return { results: [] };
         },
         async first() { return null; } };

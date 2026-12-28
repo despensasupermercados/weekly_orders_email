@@ -53,8 +53,8 @@ function env({ key = 'up_test', replyDomains = 'dg3.com', brainStatus = 200, bra
       const st = { s, args: [], bind(...a) { st.args = a; return st; },
         async run() { if (/INSERT INTO ingest_log/.test(s)) notes.push(st.args[2]); return { meta: { changes: 1 } }; },
         async all() {
-          if (/SELECT DISTINCT snapshot_date FROM weekly_obp_month_open/.test(s)) return { results: Object.keys(OPENS).map((d) => ({ snapshot_date: d })) };
-          if (/FROM weekly_obp_month_open WHERE snapshot_date = \?1/.test(s)) return { results: OPENS[st.args[0]] || [] };
+          if (/SELECT DISTINCT substr\(snapshot_date, 1, 7\) \|\| '-01' snapshot_date FROM weekly_obp_month_open/.test(s)) return { results: Object.keys(OPENS).map((d) => ({ snapshot_date: d })) };
+          if (/FROM weekly_obp_month_open WHERE substr\(snapshot_date, 1, 7\) = substr\(\?1, 1, 7\)/.test(s)) return { results: OPENS[st.args[0]] || [] };
           return { results: [] };
         },
         async first() { return /Reply sent/.test(s) ? { n: sentToday, args: st.args } : null; } };

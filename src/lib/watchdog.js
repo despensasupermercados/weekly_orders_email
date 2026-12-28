@@ -231,11 +231,22 @@ export async function runWatchdog(env, today, { repair = true } = {}) {
     `SELECT COUNT(*) n FROM schedule_order WHERE source = 'azamara-mls:prev'`);
   if (orphan.n) {
     const live = await one(hon, `SELECT COUNT(*) live FROM schedule_order WHERE source = 'azamara-mls'`);
-    if (!Number(live.live)) {
+    const liveN = Number(live.live) || 0;
+    // FEWER LIVE ROWS THAN PARKED ONES IS A SWAP THAT DIED MID-WRITE, not a
+    // finished one: the parked set is the fuller copy. Until 28 Dec 2026 any
+    // live row at all read as "done" and the parked set was deleted - 50 of
+    // 155 loadings kept (audit). saveAzamara now swaps in one transaction, so
+    // this is the repair for a state older code could leave.
+    if (liveN < Number(orphan.n)) {
       if (repair) {
+        if (liveN) await hon.prepare(`DELETE FROM schedule_order WHERE source = 'azamara-mls'`).run();
         await hon.prepare(`UPDATE schedule_order SET source = 'azamara-mls' WHERE source = 'azamara-mls:prev'`).run();
-        repairs.push(`restored ${orphan.n} parked azamara-mls:prev rows: the MLS swap wrote no new set, so they were the only copy`);
-      } else add('critical', 'orphan_rows', `${orphan.n} azamara-mls:prev rows and NO live azamara-mls rows - a failed swap left the parked set as the only copy; restore it, never delete it`);
+        repairs.push(liveN
+          ? `restored ${orphan.n} parked azamara-mls:prev rows and removed ${liveN} partial new rows: the MLS swap died mid-write, so the parked set was the whole copy`
+          : `restored ${orphan.n} parked azamara-mls:prev rows: the MLS swap wrote no new set, so they were the only copy`);
+      } else add('critical', 'orphan_rows', liveN
+        ? `${orphan.n} azamara-mls:prev rows beside only ${liveN} live azamara-mls rows - a swap died mid-write and the parked set is the fuller copy; restore it, never delete it`
+        : `${orphan.n} azamara-mls:prev rows and NO live azamara-mls rows - a failed swap left the parked set as the only copy; restore it, never delete it`);
     } else if (repair) {
       await hon.prepare(`DELETE FROM schedule_order WHERE source = 'azamara-mls:prev'`).run();
       repairs.push(`cleared ${orphan.n} orphaned azamara-mls:prev rows from a failed swap`);
