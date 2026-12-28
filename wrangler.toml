@@ -71,6 +71,16 @@ database_id = "e2b1da1d-d439-40da-901c-7856c61b2d0c"
 binding = "MAILER"
 service = "cims-mailer"
 
+# THE BRAIN'S FILE CABINET (Miguel, 28 Dec 2026: "save all the files in the
+# cabinet"). Every file mailed to usage@ or azamara@ is PUT to the-brain's
+# /files/upload over this binding (a Worker cannot fetch another Worker of the
+# same account by its workers.dev URL). The add-only upload key is the secret
+# CABINET_UPLOAD_KEY, set by a person in the dashboard, never in this file.
+# Without it every file is logged "Cabinet NOT FILED" and night check 8 says so.
+[[services]]
+binding = "BRAIN"
+service = "the-brain"
+
 [vars]
 # LIVE. Miguel, 15 Sep 2026: "the one who has all the ships will go to
 # onboardsupport; the individual ships will go to each ship and cc Ray on each
@@ -91,6 +101,12 @@ FLEET_TO = "onboardsupport@DG3.com"
 SHIP_CC = "Ray.Guerra@dg3.com"
 REPLY_TO = "Ray.Guerra@dg3.com"
 DRY_RUN_TO = "Miguel.Sanmartin@dg3.com,Ray.Guerra@dg3.com"
+
+# WHO IS TOLD WHEN THEIR FILE IS NOT READ (Miguel, 28 Dec 2026: "if for
+# whatever reason the worker does not read it .. send email back to the
+# sender"). Only senders at these domains, only for mail to usage@ or azamara@,
+# never automatic senders, at most five a day each. See src/lib/mailBack.js.
+REPLY_DOMAINS = "dg3.com"
 
 # THE NIGHT CHECK EMAILS MIGUEL AGAIN - BUT ONLY WHAT IS NEW.
 #
