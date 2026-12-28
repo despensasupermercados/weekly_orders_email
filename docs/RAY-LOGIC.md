@@ -472,6 +472,51 @@ file"), and every email's footer says "Azamara ships use the BWS date on Ray's
 MLS, as last sent to us on <date> (<age>)". It does not fix a stale copy; it
 makes one visible to Jonathan and Ray every Monday. The fix is still the feed.
 
+## 6g. Jonathan Alonzo's check of the 28 Dec 2026 email (six ships, 28 Dec)
+
+Jonathan, 28 Dec: "Azamara Ships: No issues found. Discrepancy Count: 1 ship
+has an incorrect monthly consumption reading." Eclipse TN619M magenta: OBP
+says November 11, the email said "23 last month". His root cause: "The system
+read Celebrity Eclipse's ending inventory from November (23) as its monthly
+consumption."
+
+| Ship | Jonathan | What the data says |
+|---|---|---|
+| Eclipse TN619M (A3VX330 / 99PRD67087) | OBP six months: Jun 13, Jul 14, Aug 12, Sep 14, Oct 14, Nov 11 | **His number is right, his cause is not.** The 23 is our own count, 14 on 1 Nov + 32 received 10 Nov (PO150023CCI 13, PO159375CCI 19) - 23 on 1 Dec = 23. That it equals the 1 Dec count is chance. OBP put 12 of those toners in **October**: the 1 Nov load of our October figure (`weekly_obp_consumption`, source `computed`) has Additions 12, usage 14. The order export now dates every one of them 10 Nov. Our counts read October 2 and November 23; OBP reads 14 and 11. Same 25 over the two months, split differently. |
+
+Why it reached the email: Ray's November export was never loaded, so "last
+month" was our own count, and the plan takes the higher of last month and
+the 3-month average (23 against 13). With OBP's 11 the plan is 13 a month.
+By the email's own rule ("8 used in 10 days + 3 spare") that is about 10
+toners still aboard when the 29 Jan order lands, against 7 needed: **nothing
+to add**, not 11. The cost is 11 magenta toners ordered too many, not a ship
+running out.
+
+The night check warned. `usage_export` has been critical since 8 Dec ("Ray's
+November usage export from OBP is not loaded") and was mailed to Miguel on
+23 Dec. October's export never came either. Two months in a row the
+monthly step had no owner.
+
+Fleet-wide check, 28 Dec: for every item, the October receipts on file at
+the 1 Nov load against the receipts the current counts carry. Eclipse TN619M
+is the only one that differs. Corrected (two-month total from the counts
+less the October figure on file) it gives 11, OBP's figure exactly.
+
+Not coded, on purpose. It is one item. It leaves "last month" on 4 Jan,
+when December becomes last month. It stays in the 3-month average, where
+October and November together are right (2 + 23 = 14 + 11). A rule for it
+would only fire when Ray's export is missing **and** OBP has re-dated a
+receipt across the month end. The fix is to load the export every month.
+If it recurs with the export loaded, code the correction then.
+
+What we learned:
+1. Jonathan quotes OBP's figure. Check his number against OBP, and his cause
+   against our data. They are separate claims, and here only one held.
+2. A warning that goes to one inbox and has no owner does not get acted on.
+   The usage export needs a named person and a date (proposed: Jonathan, who
+   already reads OBP's six-month consumption, sends the three brand files on
+   the first working day of each month).
+
 ## 7. How to work with Ray (standing rules, learned the hard way)
 
 - Nothing goes to Ray that our own data can answer (Brain recZfDnmkCrqfODd3).
