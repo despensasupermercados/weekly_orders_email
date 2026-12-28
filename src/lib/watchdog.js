@@ -348,10 +348,14 @@ export async function runWatchdog(env, today, { repair = true } = {}) {
   // ---- 8. Ingest refusals ----
   // The Azamara handler refuses partial writes rather than corrupting the table.
   // A refusal is correct behaviour AND a thing a human must look at.
+  // So does the usage-export mail-in (rayExport.js, 28 Dec 2026): a month in
+  // progress, the wrong file or a month with no count on file writes nothing,
+  // and whoever sent it hears nothing; this is how Miguel hears.
   const refused = await many(hon,
     `SELECT ts, note FROM ingest_log
       WHERE source = '${INGEST_SOURCE}'
-        AND note LIKE 'Azamara MLS REFUSED%' AND ts >= datetime(?, '-8 day')
+        AND (note LIKE 'Azamara MLS REFUSED%' OR note LIKE 'Usage export REFUSED%')
+        AND ts >= datetime(?, '-8 day')
       ORDER BY ts DESC LIMIT 5`, today);
   for (const r of refused) add('critical', 'ingest_refused', `${r.ts}: ${r.note}`);
 
@@ -576,8 +580,8 @@ export async function runWatchdog(env, today, { repair = true } = {}) {
         add(day >= RAY_EXPORT_CRITICAL_DAY ? 'critical' : 'warn', 'usage_export',
           `Ray's ${name} usage export from OBP is not loaded. The Monday email plans on ` +
           (Number(m.ours) ? `our own ${name} figures, from the counts` : `cims-hon's month-end counts`) +
-          `, not OBP's own figure. Ask Ray for the three brand files ` +
-          `and load them with tools/ray-export.mjs`);
+          `, not OBP's own figure. The three brand files (Azamara, Royal, ` +
+          `Celebrity) go to usage@cims.work, which loads them: Jonathan sends them, Ray is the backup`);
       }
     }
   } catch (e) {

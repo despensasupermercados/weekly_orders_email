@@ -517,6 +517,13 @@ What we learned:
    already reads OBP's six-month consumption, sends the three brand files on
    the first working day of each month).
 
+Built 28 Dec (Miguel: "call use usage@cims.work .. wire it all"; owner
+"keep both"): Jonathan sends the three brand files to `usage@cims.work` on the
+first working day of the month, Ray is the backup. The Worker loads them on
+arrival with the same guards as the hand tool, finds the month from the counts,
+and logs any refusal for the night check. The routing rule for the address is
+Miguel's step in the Cloudflare dashboard (README).
+
 ## 7. How to work with Ray (standing rules, learned the hard way)
 
 - Nothing goes to Ray that our own data can answer (Brain recZfDnmkCrqfODd3).

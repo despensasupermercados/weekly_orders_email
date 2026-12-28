@@ -22,6 +22,7 @@ import { renderChase, chaseSubject, CHASE_TEMPLATE } from './lib/chaseEmail.js';
 import { scheduleStatuses, needsSchedule } from './lib/scheduleStatus.js';
 import { isObpCsvMail, ingestObpCsv, CSV_FILES } from './lib/obpCsv.js';
 import { ingestClicks, clicksNote } from './lib/obpClicks.js';
+import { readWorkbooks, isUsageExport, ingestUsageExport, usageExportNote } from './lib/rayExport.js';
 import { obpSource } from './lib/obpSource.js';
 import { renderWatchdog } from './lib/watchdogEmail.js';
 import { fleetCoverage } from './lib/coverage.js';
@@ -470,6 +471,23 @@ async function ingestEmail(message, env) {
         (r.month_open ? ` | ${r.month_open} rows kept as this month's opening count` : '') +
         (r.refused.length ? ` | REFUSED: ${r.refused.join('; ')}` : '') + clickNote +
         ` | files: ${r.seen.join(', ')}`);
+      return;
+    }
+
+    // RAY'S MONTHLY USAGE EXPORT. usage@cims.work routes here (Miguel, 28 Dec
+    // 2026: "call use usage@cims.work .. wire it all"). Recognised by its
+    // sheets, not by the address, so the same files sent to azamara@cims.work
+    // load too. Until 28 Dec a session loaded it by hand and two months were
+    // never loaded (RAY-LOGIC.md 6g). Checked before the MLS: the MLS workbook
+    // never carries these six headers. A refusal writes nothing and is logged
+    // as "Usage export REFUSED", which the night check reports to Miguel.
+    const usage = readWorkbooks(attachments, XLSX.read);
+    if (isUsageExport(usage.books, XLSX.utils)) {
+      let r;
+      try { r = await ingestUsageExport(env.HON, usage.books, { utils: XLSX.utils }); }
+      catch (e) { r = { refused: `load threw, nothing written: ${String((e && e.message) || e).slice(0, 200)}` }; }
+      await logIngest(env, message.from, usageExportNote(r, names) +
+        (usage.unreadable.length ? ` | UNREADABLE: ${usage.unreadable.join('; ')}` : ''));
       return;
     }
 
