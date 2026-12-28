@@ -58,8 +58,10 @@ const T = '2026-12-28';
 
 // ---- email.js: one grid row per ship however the sources spell it ----
 {
-  const all = [{ ship: 'Allure of the Seas', voyage: 'A1', mot: 'HOTEL BIWEEKLY HOTEL', due_date: '2027-01-20', loading_delivery_date: '2027-02-03', loading_port: 'MIAMI', po_state: '', date_changed: 0, days_to_due: 23, order_lines: 5, state: 'ORDERED' }];
-  const g = renderWeekly([], all, T, { audience: 'ship', ship: 'Allure of the Seas', gaps: [], runsOut: [], schedules: [], deliveries: [{ ship: 'Allure', date: '2027-01-06' }, { ship: 'Allure', date: '2027-03-03' }] });
+  const all = [
+    { ship: 'Allure of the Seas', voyage: 'A1', mot: 'HOTEL BIWEEKLY HOTEL', due_date: '2027-01-20', loading_delivery_date: '2027-02-03', loading_port: 'MIAMI', po_state: '', date_changed: 0, days_to_due: 23, order_lines: 5, state: 'ORDERED' },
+    { ship: 'Allure', voyage: 'A2', mot: 'HOTEL BIWEEKLY HOTEL', due_date: '2027-02-17', loading_delivery_date: '2027-03-03', loading_port: 'MIAMI', po_state: '', date_changed: 0, days_to_due: 51, order_lines: 0, state: 'DUE NOW' }];
+  const g = renderWeekly([], all, T, { audience: 'ship', ship: 'Allure of the Seas', gaps: [], runsOut: [], schedules: [], deliveries: [] });
   const grid = g.slice(g.indexOf('Your next six months'));
   const rows = (grid.match(/<tr>(<td align="center"[\s\S]*?)<\/tr>/g) || []).length;
   assert.equal(rows, 1, `one row for Allure, not one per spelling: ${rows}`);

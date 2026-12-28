@@ -126,6 +126,12 @@ const trLine = (ship, part) => `${ship},6085,PO1,526,08/24/26 7:36:11 AM,K,V1,PO
   assert.deepEqual(snaps, [{ d: '2026-12-01', n: 1200 }], `no short snapshot for the 2nd: ${JSON.stringify(snaps)}`);
   const src = await obpSource(hon);
   assert.equal(src.inventory.latest, '2026-12-01', 'readers keep yesterday\'s whole count');
+  // A write that comes back SHORT without a throw (a batch quietly not applied) is caught by the count.
+  let m = 0;
+  const quiet = { prepare: hon.prepare, async batch(st) { if (++m >= 3 && st.some((s) => /INSERT OR REPLACE INTO weekly_obp_inventory/.test(s.sql))) return []; return hon.batch(st); } };
+  const q = await ingestObpCsv(quiet, [{ filename: CSV_FILES.inventory, content: file.join('\r\n') }], '2026-12-03');
+  assert.ok(q.refused.some((x) => /weekly_obp_inventory: wrote 100 of 1200 rows, snapshot 2026-12-03 removed/.test(x)), `a short write is named: ${JSON.stringify(q.refused)}`);
+  assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${CSV_INVENTORY} WHERE snapshot_date = '2026-12-03'`).get().n, 0, 'and removed');
   console.log('ok - obp csv: a failed inventory write is refused by name, dropped, and does not stop the next file');
 }
 
@@ -207,8 +213,13 @@ const trLine = (ship, part) => `${ship},6085,PO1,526,08/24/26 7:36:11 AM,K,V1,PO
   await assert.rejects(saveAzamara(refusing, fresh155, 'azamara-mls'), /refused/);
   assert.equal(count('azamara-mls'), 30);
   assert.equal(count('azamara-mls:prev'), 0, 'the park step is inside the transaction too');
-  // And the swap that lands: 155 live, none parked, no OLD rows.
-  const w = await saveAzamara(hon, fresh155, 'azamara-mls');
+  // And the swap that lands: 155 live, none parked, no OLD rows - with no
+  // statement on schedule_order run outside the batch (park and clear included).
+  let inBatch = false; const outside = [];
+  const wrap = (s) => ({ ...s, bind(...a) { return wrap(s.bind(...a)); }, async run() { if (!inBatch && /schedule_order/.test(s.sql)) outside.push(s.sql); return s.run(); } });
+  const tracked = { prepare(sql) { return wrap(hon.prepare(sql)); }, async batch(stmts) { inBatch = true; try { return await hon.batch(stmts); } finally { inBatch = false; } } };
+  const w = await saveAzamara(tracked, fresh155, 'azamara-mls');
+  assert.deepEqual(outside, [], `every schedule_order statement is inside the one batch: ${JSON.stringify(outside)}`);
   assert.equal(w.written, 155);
   assert.equal(count('azamara-mls'), 155);
   assert.equal(count('azamara-mls:prev'), 0);
