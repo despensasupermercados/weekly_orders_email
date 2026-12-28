@@ -23,6 +23,7 @@ import { scheduleStatuses, needsSchedule } from './lib/scheduleStatus.js';
 import { isObpCsvMail, ingestObpCsv, CSV_FILES } from './lib/obpCsv.js';
 import { ingestClicks, clicksNote } from './lib/obpClicks.js';
 import { readWorkbooks, isUsageExport, ingestUsageExport, usageExportNote } from './lib/rayExport.js';
+import { isHumanInbox, filesOf, fileToCabinet, cabinetNote, replyIfNotRead } from './lib/mailBack.js';
 import { obpSource } from './lib/obpSource.js';
 import { renderWatchdog } from './lib/watchdogEmail.js';
 import { fleetCoverage } from './lib/coverage.js';
@@ -458,7 +459,7 @@ async function ingestEmail(message, env) {
       const lower = names.toLowerCase();
       if (!Object.values(CSV_FILES).some((f) => lower.includes(f))) {
         await logIngest(env, message.from, `OBP CSV: clicks only${clickNote} | files: ${names.slice(0, 200)}`);
-        return;
+        return { kind: 'obp', attachments };
       }
       const r = await ingestObpCsv(env.HON, attachments, iso(new Date()));
       await logIngest(env, message.from,
@@ -471,7 +472,7 @@ async function ingestEmail(message, env) {
         (r.month_open ? ` | ${r.month_open} rows kept as this month's opening count` : '') +
         (r.refused.length ? ` | REFUSED: ${r.refused.join('; ')}` : '') + clickNote +
         ` | files: ${r.seen.join(', ')}`);
-      return;
+      return { kind: 'obp', attachments };
     }
 
     // RAY'S MONTHLY USAGE EXPORT. usage@cims.work routes here (Miguel, 28 Dec
@@ -488,7 +489,7 @@ async function ingestEmail(message, env) {
       catch (e) { r = { refused: `load threw, nothing written: ${String((e && e.message) || e).slice(0, 200)}` }; }
       await logIngest(env, message.from, usageExportNote(r, names) +
         (usage.unreadable.length ? ` | UNREADABLE: ${usage.unreadable.join('; ')}` : ''));
-      return;
+      return { kind: 'usage', loaded: !r.refused, reason: r.refused || null, unreadable: usage.unreadable, attachments };
     }
 
     if (!isAzamaraMls(names, subject, body)) {
@@ -499,7 +500,8 @@ async function ingestEmail(message, env) {
       await logIngest(env, message.from,
         `not an Azamara MLS, ignored: subject "${subject.slice(0, 90)}"` +
         (names ? ` | attachments: ${names.slice(0, 140)}` : ' | no attachments'));
-      return; // cims-hon keeps its own route
+      // cims-hon keeps its own route
+      return { kind: 'ignored', files: filesOf(attachments).length, unreadable: usage.unreadable, attachments };
     }
 
     // The table is usually PASTED into the body, not attached - exactly the
@@ -510,12 +512,14 @@ async function ingestEmail(message, env) {
     // read the attachment. Body rows win when both exist (they carry colour).
     const workbooks = attachments.filter((a) => /\.xlsx?$/i.test(a.filename));
     let parsedFrom = rows.length ? 'body' : null;
+    const unopened = [];
     if (!rows.length) {
       for (const w of workbooks) {
         try {
           const wrows = parseAzamaraRows(rowsFromWorkbook(XLSX.read, XLSX.utils, w.bytes));
           if (wrows.length) { rows = wrows; parsedFrom = w.filename; break; }
         } catch (e) {
+          unopened.push(w.filename);
           await logIngest(env, message.from, `workbook ${w.filename} could not be read: ${String(e && e.message || e)}`);
         }
       }
@@ -545,7 +549,11 @@ async function ingestEmail(message, env) {
           ? ` ${workbooks.length} workbook attachment(s) read (${workbooks.map((w) => w.filename).join(', ')}) ` +
             `and none carried a row with SHIP + DELIVERY DATE TO BWS headers.`
           : workbooks.length ? ` Read from ${parsedFrom}.` : ''));
-      return;
+      // The reason the sender reads (mailBack.js), in their words, not ours.
+      const reason = !rows.length
+        ? (workbooks.length ? 'No row in the file had the SHIP and DELIVERY DATE TO BWS columns.' : 'No MLS table was found in the email or in an attached Excel file.')
+        : `Only ${usable.length} of ${rows.length} rows had a Ship Load Date and a BWS date; we need at least half.`;
+      return { kind: 'mls', loaded: false, reason, unreadable: unopened, attachments };
     }
 
     const notes = notesFromBody(body.replace(/<[^>]+>/g, ' '));
@@ -567,6 +575,41 @@ async function ingestEmail(message, env) {
       (cancelled.length ? ` | ${cancelled.length} cancelled row(s) skipped` : '') +
       ((rows.ignoredSheets || []).length ? ` | other sheets not read: ${rows.ignoredSheets.join(', ')}` : '') +
       (notes.length ? ` | notes: ${notes.join(' // ')}` : ''));
+    return { kind: 'mls', loaded: true, unreadable: [], attachments };
+}
+
+// AFTER THE READ (mailBack.js): file what came to usage@ or azamara@ in the
+// cabinet, and tell the sender when it was not read. Each step is caught on its
+// own: the mail was already read, and a throw here would bounce it.
+async function afterIngest(message, env, outcome) {
+  if (!outcome || outcome.kind === 'obp' || !isHumanInbox(message.to)) return;
+  const attachments = outcome.attachments || [];
+  outcome.fileNames = filesOf(attachments).map((a) => a.filename);
+  try {
+    const subject = (message.headers.get('subject') || '').slice(0, 80);
+    const r = await fileToCabinet(env, attachments, {
+      note: `Emailed to ${String(message.to).toLowerCase()} by ${message.from} on ${iso(new Date())}, subject "${subject}". weekly-orders-email: ` +
+        (outcome.kind === 'ignored' ? 'not recognised' : outcome.loaded ? `${outcome.kind} loaded` : `${outcome.kind} refused`),
+    });
+    const line = cabinetNote(r);
+    if (line) await logIngest(env, message.from, line);
+  } catch (e) {
+    await logIngest(env, message.from, `Cabinet NOT FILED: threw ${String((e && e.message) || e).slice(0, 200)}`);
+  }
+  try {
+    const line = await replyIfNotRead(env, message, outcome, {
+      send,
+      countToday: async (who) => {
+        const row = await env.HON.prepare(
+          `SELECT COUNT(*) n FROM ingest_log WHERE source = ? AND lower(sender) = ? AND note LIKE 'Reply sent%' AND ts >= datetime('now', '-1 day')`
+        ).bind(INGEST_SOURCE, who).first();
+        return Number((row && row.n) || 0);
+      },
+    });
+    if (line) await logIngest(env, message.from, line);
+  } catch (e) {
+    await logIngest(env, message.from, `Reply NOT SENT: threw ${String((e && e.message) || e).slice(0, 200)}`);
+  }
 }
 
 export default {
@@ -578,7 +621,8 @@ export default {
   // lose Ray's file.
   async email(message, env) {
     try {
-      await ingestEmail(message, env);
+      const outcome = await ingestEmail(message, env);
+      await afterIngest(message, env, outcome);
     } catch (e) {
       await logIngest(env, message.from,
         `email handler THREW, message NOT ingested: ${String((e && e.stack) || e).slice(0, 400)}`);

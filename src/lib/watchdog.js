@@ -350,11 +350,15 @@ export async function runWatchdog(env, today, { repair = true } = {}) {
   // A refusal is correct behaviour AND a thing a human must look at.
   // So does the usage-export mail-in (rayExport.js, 28 Dec 2026): a month in
   // progress, the wrong file or a month with no count on file writes nothing,
-  // and whoever sent it hears nothing; this is how Miguel hears.
+  // and the sender is told by mail (mailBack.js, 28 Dec 2026); this is how
+  // Miguel hears. Also a file that could not be put in the Brain's cabinet
+  // (Miguel, 28 Dec: "save all the files in the cabinet") and a reply to the
+  // sender that cims-mailer did not send: both mean a person was not told.
   const refused = await many(hon,
     `SELECT ts, note FROM ingest_log
       WHERE source = '${INGEST_SOURCE}'
-        AND (note LIKE 'Azamara MLS REFUSED%' OR note LIKE 'Usage export REFUSED%')
+        AND (note LIKE 'Azamara MLS REFUSED%' OR note LIKE 'Usage export REFUSED%'
+             OR note LIKE 'Cabinet NOT FILED%' OR note LIKE 'Reply NOT SENT%')
         AND ts >= datetime(?, '-8 day')
       ORDER BY ts DESC LIMIT 5`, today);
   for (const r of refused) add('critical', 'ingest_refused', `${r.ts}: ${r.note}`);

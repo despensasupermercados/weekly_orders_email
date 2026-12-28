@@ -20,12 +20,28 @@ As of 22 Oct 2026, one thing (Ray answered the floor-model question on 22 Oct; i
   access to cims-hon on 16 Oct. The brief and a prompt to paste are in
   [`docs/cims-hon-ordering-rules-handoff-2026-10-16.md`](docs/cims-hon-ordering-rules-handoff-2026-10-16.md).
 
-**ON MIGUEL (28 Dec 2026): route `usage@cims.work` to this Worker.** Cloudflare dashboard →
-`cims.work` → Email → Email Routing → Routing rules → Create address: custom address `usage`,
-action *Send to a Worker*, destination `weekly-orders-email` → Save. The code is live; until
-the rule exists, mail to `usage@cims.work` bounces back to the sender (loud, nothing lost).
-A session cannot do this step: its Cloudflare connector has no Email Routing tools.
-Verify: send one brand file, then `SELECT ts, note FROM ingest_log WHERE note LIKE 'Usage export%' ORDER BY id DESC LIMIT 3`.
+**ON MIGUEL (28 Dec 2026), two steps.**
+
+1. **Route `usage@cims.work` to this Worker. NOT LIVE YET:** a test mail on 28 Dec bounced
+   with `550 5.1.1 Address does not exist` from `route1.mx.cloudflare.net`, the same answer
+   azamara@ gave on 10 Sep before its rule existed. Cloudflare dashboard → `cims.work` →
+   Email → Email Routing → Routing rules: `usage@cims.work` must be listed, action *Send to a
+   Worker*, destination `weekly-orders-email`, status **Active**. A session cannot do this
+   step: its Cloudflare connector has no Email Routing tools.
+2. **Set the secret `CABINET_UPLOAD_KEY`** (Workers & Pages → `weekly-orders-email` →
+   Settings → Variables and Secrets → Add → type *Secret*). The value is the add-only
+   cabinet key that starts `up_`, held in Brain record `recY7h1nKjm7GYeMo` (it can only add
+   files: no read, list, overwrite or delete). Until it is set every file is logged
+   `Cabinet NOT FILED: ... CABINET_UPLOAD_KEY is not set` and night check 8 reports it.
+
+Verify both with one mail: send any brand file to `usage@cims.work`, then
+`SELECT ts, note FROM ingest_log WHERE note LIKE 'Usage export%' OR note LIKE 'Cabinet%' OR note LIKE '%eply%' ORDER BY id DESC LIMIT 5`.
+
+**Since 28 Dec (src/lib/mailBack.js):** a file sent to usage@ or azamara@ that is not read
+is answered to its sender in plain words (why, and what to do); a file that loads is not
+answered. Only `REPLY_DOMAINS` senders (`dg3.com`), never automatic senders, five a day
+each, once per mail. Every file sent to those two addresses is filed in the Brain's
+cabinet, loaded or not; Outlook signature pictures and the nightly OBP CSV are not.
 
 The three setup steps below are done. How Ray decides what a ship orders, with his words and
 the reasons, is in [`docs/RAY-LOGIC.md`](docs/RAY-LOGIC.md). Decisions, lessons and the
