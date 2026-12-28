@@ -28,7 +28,8 @@ assert.ok(!/Order due <strong[^>]*><\/strong>/.test(fleet), 'no row may render a
 // NAME THE WINDOW, NOT THE SEND DATE. "Orders due - 11 Sep" is the day it was
 // sent and says nothing about what it covers. The report looks seven days
 // ahead, so it says which seven.
-assert.ok(/Wed 9 Sep to Tue 15 Sep/.test(fleet),
+// ...and the window ends on the last day due.js still calls DUE NOW (WINDOW_DAYS).
+assert.ok(/Wed 9 Sep to Wed 16 Sep/.test(fleet),
   `the header must name the seven-day window: ${fleet.match(/[A-Z][a-z]{2} \d+ [A-Z][a-z]{2} to [^<&]*/)?.[0]}`);
 // THE COUNT WAS WRONG ON THE FACE OF THE EMAIL: it counted ORDERED voyages and
 // printed them as ships, so a 48-ship fleet was announced as "102 ships clear".

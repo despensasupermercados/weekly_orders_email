@@ -53,8 +53,8 @@ function env({ key = 'up_test', replyDomains = 'dg3.com', brainStatus = 200, bra
       const st = { s, args: [], bind(...a) { st.args = a; return st; },
         async run() { if (/INSERT INTO ingest_log/.test(s)) notes.push(st.args[2]); return { meta: { changes: 1 } }; },
         async all() {
-          if (/SELECT DISTINCT snapshot_date FROM weekly_obp_month_open/.test(s)) return { results: Object.keys(OPENS).map((d) => ({ snapshot_date: d })) };
-          if (/FROM weekly_obp_month_open WHERE snapshot_date = \?1/.test(s)) return { results: OPENS[st.args[0]] || [] };
+          if (/SELECT DISTINCT substr\(snapshot_date, 1, 7\) \|\| '-01' snapshot_date FROM weekly_obp_month_open/.test(s)) return { results: Object.keys(OPENS).map((d) => ({ snapshot_date: d })) };
+          if (/FROM weekly_obp_month_open WHERE substr\(snapshot_date, 1, 7\) = substr\(\?1, 1, 7\)/.test(s)) return { results: OPENS[st.args[0]] || [] };
           return { results: [] };
         },
         async first() { return /Reply sent/.test(s) ? { n: sentToday, args: st.args } : null; } };
@@ -167,6 +167,32 @@ for (const [label, msg, opts, why] of [
   assert.match(t.mails[0].html, /We could not read your Azamara MLS\./);
   assert.match(t.mails[0].html, /Only 0 of 3 rows had a Ship Load Date and a BWS date; we need at least half\. Nothing was changed\./);
   assert.equal(t.uploads.length, 1, 'the MLS is filed');
+}
+
+// 6a. The MLS under a name that says nothing, at azamara@: read by its columns, loaded, nobody mailed.
+{
+  const head = ['SHIP', 'DELIVERY DATE TO BWS', 'PORT', 'COUNTRY', 'SHIP LOAD DATE', 'MONTH', 'PO NUMBER'];
+  const rows = [['Journey', '2027-03-15', 'Venice', 'Italy', '2027-05-05', 'Mar', 'P1'], ['Onward', '2027-02-11', 'Athens', 'Greece', '2027-04-24', 'Feb', '']];
+  const t = env();
+  await worker.email(message([['schedule dec.xlsx', xlsx(rows, head)]], { from: 'Ray.Guerra@dg3.com', to: 'azamara@cims.work', subject: 'FW: updated' }), t.e);
+  assert.ok(t.notes.some((n) => /^Azamara MLS \(from schedule dec\.xlsx, sheet "EC"\): 2 rows, 1 with no PO/.test(n)), `loaded by content: ${t.notes.join(' || ')}`);
+  assert.ok(!t.notes.some((n) => /not an Azamara MLS/.test(n)));
+  assert.equal(t.mails.length, 0, 'a file that loads is not answered');
+  assert.equal(t.uploads.length, 1, 'filed');
+  assert.match(t.uploads[0].q.note, /mls loaded/);
+}
+
+// 6b. A workbook that will not open, at azamara@: the reply says so, not "no row had the columns".
+{
+  const t = env();
+  // A zip header on garbage: the one shape XLSX.read refuses outright (plain
+  // text it reads as a one-cell sheet, which is "no row had the columns").
+  const junk = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  await worker.email(message([['Azamara MLS 2025.xlsx', junk]], { from: 'Ray.Guerra@dg3.com', to: 'azamara@cims.work', subject: 'Azamara MLS' }), t.e);
+  assert.ok(t.notes.some((n) => /^Azamara MLS REFUSED/.test(n)), `refused: ${t.notes.join(' || ')}`);
+  assert.equal(t.mails.length, 1, t.notes.join(' || '));
+  assert.match(t.mails[0].html, /We could not open this file: Azamara MLS 2025\.xlsx\. Send the original Excel file/);
+  assert.equal(t.uploads.length, 1, 'filed all the same');
 }
 
 // 7. Cabinet failures are logged for the night check, and never bounce the mail.

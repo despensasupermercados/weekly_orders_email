@@ -57,10 +57,10 @@ function fakeHon(opens = OPENS) {
       const st = { s, args: [], bind(...a) { st.args = a; return st; },
         async run() { if (/INSERT INTO ingest_log/.test(s)) notes.push(st.args[2]); return { meta: { changes: 1 } }; },
         async all() {
-          if (/SELECT DISTINCT snapshot_date FROM weekly_obp_month_open/.test(s)) {
+          if (/SELECT DISTINCT substr\(snapshot_date, 1, 7\) \|\| '-01' snapshot_date FROM weekly_obp_month_open/.test(s)) {
             return { results: Object.keys(opens).sort().reverse().slice(0, st.args[0]).map((d) => ({ snapshot_date: d })) };
           }
-          if (/FROM weekly_obp_month_open WHERE snapshot_date = \?1/.test(s)) return { results: opens[st.args[0]] || [] };
+          if (/FROM weekly_obp_month_open WHERE substr\(snapshot_date, 1, 7\) = substr\(\?1, 1, 7\)/.test(s)) return { results: opens[st.args[0]] || [] };
           return { results: [] };
         },
         async first() { return null; } };
@@ -138,15 +138,26 @@ function fakeHon(opens = OPENS) {
   assert.match(notes.find((n) => /REFUSED/.test(n)), /no month-open count on file/);
 }
 
-// A workbook without Ray's six headers (the MLS, anything else) is not the
-// export: it goes on to the MLS identity test, as before.
+// A workbook without Ray's six headers is not the export: it goes on to the
+// MLS test. This one carries the SHIP + DELIVERY DATE TO BWS columns under a
+// name that says nothing, so since 28 Dec 2026 it IS the MLS by content - and
+// with no Ship Load Date on its one row it is refused as one, not ignored.
 {
   const { hon, notes, batches } = fakeHon();
   const other = xlsx([['MLS', [['Quest', '12/8/2026']], ['SHIP', 'DELIVERY DATE TO BWS']]]);
   await worker.email(message([['Fleet list.xlsx', other]], 'Fleet list'), { HON: hon });
   assert.equal(batches.length, 0);
   assert.ok(!notes.some((n) => /^Usage export/.test(n)), `not taken as the export: ${notes.join(' || ')}`);
-  assert.ok(notes.some((n) => /^not an Azamara MLS, ignored/.test(n)), 'falls through to the MLS test and is logged');
+  assert.ok(notes.some((n) => /^Azamara MLS REFUSED: parsed 1 rows, 0 with a loading date/.test(n)), `read as the MLS by its columns: ${notes.join(' || ')}`);
+}
+
+// A workbook with neither set of headers is nobody's file: ignored and logged.
+{
+  const { hon, notes, batches } = fakeHon();
+  const other = xlsx([['Sheet1', [['Quest', 4]], ['Ship', 'Qty']]]);
+  await worker.email(message([['Fleet list.xlsx', other]], 'Fleet list'), { HON: hon });
+  assert.equal(batches.length, 0);
+  assert.ok(notes.some((n) => /^not an Azamara MLS, ignored/.test(n)), `ignored: ${notes.join(' || ')}`);
 }
 
 console.log('ok - usage mail-in: a complete month loads by its counts, a month in progress or an ambiguous month writes nothing and is logged REFUSED, other workbooks pass through');

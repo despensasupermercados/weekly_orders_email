@@ -59,11 +59,24 @@ export function judgeSeries(series, opts = DEFAULTS) {
     .map((p) => ({ date: String(p.date), value: Number(p.value) }))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
+  // A count cannot be negative. This is not statistics, it is arithmetic, and
+  // it needs no history at all to be certain about - so it is asked before
+  // the history gates below, which until 28 Dec 2026 answered "no baseline"
+  // for a -2 with two points behind it (audit).
+  const latest = pts[pts.length - 1];
+  if (latest && latest.value < 0) {
+    return {
+      verdict: 'impossible',
+      latest, base: median(pts.slice(0, -1).map((p) => p.value)),
+      detail: `negative value ${latest.value}`,
+      since: runLength(pts, latest.value),
+    };
+  }
+
   if (pts.length < o.min_history + 1) {
     return { verdict: 'no_baseline', points: pts.length, needed: o.min_history + 1 };
   }
 
-  const latest = pts[pts.length - 1];
   const history = pts.slice(0, -1).map((p) => p.value);
   const base = median(history);
 
@@ -88,17 +101,6 @@ export function judgeSeries(series, opts = DEFAULTS) {
   const scale = Math.max((mad(history) || 0) * MAD_TO_SIGMA, o.floor);
   const sigmas = Math.abs(latest.value - base) / scale;
   const ratio = base > 0 ? latest.value / base : null;
-
-  // A count cannot be negative. This is not statistics, it is arithmetic, and
-  // it needs no history at all to be certain about.
-  if (latest.value < 0) {
-    return {
-      verdict: 'impossible',
-      latest, base,
-      detail: `negative value ${latest.value}`,
-      since: runLength(pts, latest.value),
-    };
-  }
 
   // ZERO IS A STOCKOUT, NOT A TYPO — AND `floor` WAS NEVER WIRED IN HERE.
   //

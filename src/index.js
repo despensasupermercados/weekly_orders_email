@@ -443,7 +443,7 @@ async function ingestEmail(message, env) {
     // the MLS as well as pasting it, and a mail whose subject drifted may still
     // be identifiable by its filename.
     const attachments = attachmentsOf(raw);
-    const names = attachments.map((a) => a.filename).join(' ');
+    const names = attachments.map((a) => a.filename).join(', '); // a comma, so a name with a space stays one name
 
     // THE OBP CSV EXPORTS. obp-csv@cims.work routes here. The three files are
     // written from the OBP database every night and their names are the
@@ -465,6 +465,7 @@ async function ingestEmail(message, env) {
       await logIngest(env, message.from,
         `OBP CSV: inventory ${r.inventory} rows` +
         (r.inventory_ships ? ` / ${r.inventory_ships} ships, newest UpdateDate ${r.inventory_newest_update}` : '') +
+        (r.inventory_duplicates ? ` (${r.inventory_duplicates} duplicate ship+part rows, last kept)` : '') +
         `, intransit ${r.intransit} rows` +
         `, orders ${r.orders} rows` +
         (r.orders_unchanged ? ' (unchanged since the earlier mail, not rewritten)' : '') +
@@ -492,21 +493,18 @@ async function ingestEmail(message, env) {
       return { kind: 'usage', loaded: !r.refused, reason: r.refused || null, unreadable: usage.unreadable, attachments };
     }
 
-    if (!isAzamaraMls(names, subject, body)) {
-      // DO NOT DISCARD SILENTLY. On 9 Sep eighteen ships replied with their
-      // ordering schedules and every one was rejected and thrown away with no
-      // record: not parked, not queued, not recoverable. A one-line log costs
-      // nothing and turns "the files vanished" into "here is what arrived".
-      await logIngest(env, message.from,
-        `not an Azamara MLS, ignored: subject "${subject.slice(0, 90)}"` +
-        (names ? ` | attachments: ${names.slice(0, 140)}` : ' | no attachments'));
-      // cims-hon keeps its own route
-      return { kind: 'ignored', files: filesOf(attachments).length, unreadable: usage.unreadable, attachments };
-    }
+    // THE IDENTITY TEST, BY NAME OR BY CONTENT. The mail is Ray's MLS when its
+    // subject or a filename says "Azamara MLS", when the pasted table carries
+    // the BWS header, or (28 Dec 2026) when an attached workbook does: the
+    // usage export is already recognised by its sheets and not by its name,
+    // and Ray's names are loose. A workbook with no SHIP + DELIVERY DATE TO
+    // BWS row parses to nothing and the mail is ignored, as before.
+    const named = isAzamaraMls(names, subject, body);
 
     // The table is usually PASTED into the body, not attached - exactly the
-    // case the cims-hon handler returns early on.
-    let rows = parseAzamaraRows(rowsFromHtml(body));
+    // case the cims-hon handler returns early on. The body is read only on a
+    // named MLS: an arbitrary HTML body is not fed to the table parser.
+    let rows = named ? parseAzamaraRows(rowsFromHtml(body)) : [];
 
     // THE WORKBOOK PATH. The table is usually pasted; when it is only attached,
     // read the attachment. Body rows win when both exist (they carry colour).
@@ -523,6 +521,20 @@ async function ingestEmail(message, env) {
           await logIngest(env, message.from, `workbook ${w.filename} could not be read: ${String(e && e.message || e)}`);
         }
       }
+    }
+
+    if (!named && !rows.length) {
+      // DO NOT DISCARD SILENTLY. On 9 Sep eighteen ships replied with their
+      // ordering schedules and every one was rejected and thrown away with no
+      // record: not parked, not queued, not recoverable. A one-line log costs
+      // nothing and turns "the files vanished" into "here is what arrived".
+      await logIngest(env, message.from,
+        `not an Azamara MLS, ignored: subject "${subject.slice(0, 90)}"` +
+        (names ? ` | attachments: ${names.slice(0, 140)}` : ' | no attachments'));
+      // cims-hon keeps its own route. A workbook that would not open is named
+      // to the sender (mailBack.js) together with any the usage test could not read.
+      const unreadable = [...new Set([...usage.unreadable, ...unopened])];
+      return { kind: 'ignored', files: filesOf(attachments).length, unreadable, attachments };
     }
 
     // NEVER WRITE A NULL LOADING DATE: it drops that ship out of the weekly
@@ -762,6 +774,11 @@ export default {
       `weekly run: ${act.length} actionable of ${rows.length} eligible voyages` +
       (stale.length ? `, ${stale.length} past the cut-off by more than ${MISSED_CREW_DAYS} days (escalation, not the crew's)` : '') +
       (gaps.length ? `, ${gaps.length} delivery gaps on ships with no schedule` : '') +
+      // THE STOCKOUTS TOO. The subject line counted them and this line did not:
+      // 28 Dec 2026 read "0 actionable ... 2 delivery gaps ... 7 ships asked"
+      // beside a subject of "21 to fix" - the 12 items running out on 6 ships
+      // were in the email and absent from its record.
+      (runsOut.length ? `, ${runsOut.length} items running out on ${new Set(runsOut.map((f) => normShip(f.ship))).size} ships` : '') +
       (ask.length ? `, ${ask.length} ships asked for their ordering schedule` : '') +
       (faults.length ? `, ${faults.length} unusable rows (engineering)` : '') +
       // WHAT THE RUN COULD NOT DO GOES IN THE SAME LINE the watchdog already

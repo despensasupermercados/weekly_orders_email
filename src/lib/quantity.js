@@ -43,6 +43,7 @@
 
 import { require_, firstPresent } from './schema.js';
 import { obpSource } from './obpSource.js';
+import { MFD_TONER } from './runway.js';
 
 // The four process colours. A press missing any one of them is stopped.
 export const COLOURS = ['black', 'cyan', 'magenta', 'yellow'];
@@ -56,8 +57,8 @@ const COLOUR_WORD = {
   magenta: /\bmagenta\b/i,
   yellow: /\byellow\b/i,
 };
-const TN_SUFFIX = /\b(?:TN|DV|IU|DR)[-\s]?\d{3,4}\s*([KCMY])\b/i;
-const SUFFIX_TO_COLOUR = { K: 'black', C: 'cyan', M: 'magenta', Y: 'yellow' };
+const TN_SUFFIX = /\b(?:TN|DV|IU|DR)[-\s]?\d{3,4}\s*(BK|[KCMY])\b/i;
+const SUFFIX_TO_COLOUR = { K: 'black', BK: 'black', C: 'cyan', M: 'magenta', Y: 'yellow' };
 
 // Toner is filed under Parts but is a consumable, and is identified by its
 // DESCRIPTION, never by the category column. That is a standing fact in the
@@ -82,8 +83,17 @@ const IS_WASTE = /\bwaste\b.*\b(box|bottle|container|toner)\b|\bwb[-\s]?\d/i;
 const TONER_NOT_A_CARTRIDGE =
   /\b(waste|filter|hopper|duct|assy|assembly|unit|motor|sensor|gear|seal|screw|guide|cover|holder|cleaner|blade|auger|conveyance|suction)\b/i;
 
+// NOT THE FLOOR MODELS' TONER. The rule is about the press - "the press stops
+// when the first of those runs out". The floor-model toners (runway.js
+// MFD_TONER: TN324, TN514, TNP48/75/79, TN-328) top up to a par one colour at
+// a time and stop no press, yet until 28 Dec 2026 they were pooled in: an MFD
+// top-up of black and cyan read as a press missing magenta and yellow, and
+// an MFD black on the order hid a press order with no TN634K (audit). They
+// are left out by their codes, not the press's kept by its own, so a toner
+// under a description this file has never seen still reads TONER_UNREADABLE
+// rather than vanishing from the check.
 const isColourCartridge = (d) =>
-  IS_TONER.test(d) && !IS_WASTE.test(d) && !TONER_NOT_A_CARTRIDGE.test(d);
+  IS_TONER.test(d) && !MFD_TONER.test(d) && !IS_WASTE.test(d) && !TONER_NOT_A_CARTRIDGE.test(d);
 
 export function colourOf(description) {
   const d = String(description || '');

@@ -415,7 +415,7 @@ console.log('ok - obp csv: a truncated file is refused, and a newer mirror snaps
     let n = 0;
     const flaky = { prepare: oh.prepare, async batch(st) { if (++n === 3) throw new Error('D1 overloaded'); return base.batch(st); } };
     const r = await ingestObpCsv(flaky, [ordFile(MIN_ORDER_ROWS)], '2026-10-15');
-    assert.match(r.refused.join(';'), /threw: .*wrote \d+ of 1002 rows, snapshot 2026-10-15 removed/, r.refused.join(';'));
+    assert.match(r.refused.join(';'), /threw: .*wrote \d+ of 1002 rows.*, snapshot 2026-10-15 removed/, r.refused.join(';'));
     assert.equal(odb.prepare(`SELECT COUNT(*) n FROM ${CSV_ORDERS} WHERE snapshot_date='2026-10-15'`).get().n, 0);
     assert.equal(odb.prepare(`SELECT COUNT(*) n FROM ${CSV_ORDERS} WHERE snapshot_date='2026-10-13'`).get().n, MIN_ORDER_ROWS + 2, 'the last whole snapshot stands');
   }

@@ -98,9 +98,15 @@ export function judgeShips({ ships, schedule, attempts, today }) {
     } else if (last && classifyNote(last.note)) {
       status = classifyNote(last.note);
       detail = `last attempt ${String(last.ts).slice(0, 10)}: ${String(last.note).slice(0, 160)}`;
-    } else if (row) {
+    } else if (row && row.last_due) {
       status = STATUS.STALE;
       detail = `schedule loaded but every due date has passed (last ${row.last_due})`;
+    } else if (row) {
+      // Rows on file, none eligible or none dated: not "ended" - until 28 Dec
+      // 2026 this read STALE with "(last null)" and told the crew their
+      // schedule had ended (audit).
+      status = STATUS.UNREADABLE;
+      detail = 'schedule rows on file but none with a readable due date';
     } else {
       status = STATUS.NEVER;
       detail = last ? `last mail ${String(last.ts).slice(0, 10)} wrote no rows` : 'no schedule and no attempt on record';
