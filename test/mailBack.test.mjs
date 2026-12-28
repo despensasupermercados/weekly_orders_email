@@ -186,6 +186,17 @@ for (const [label, msg, opts, why] of [
   assert.ok(t3.notes.some((n) => /^Reply NOT SENT to sender jonathan\.alonzo@dg3\.com: mailer down/.test(n)), t3.notes.join(' || '));
 }
 
+// 7b. Anything that throws inside the reply step is logged, never bounces a mail already read.
+{
+  const t = env();
+  const msg = message([['Celebrity OBP.xlsx', MID]]);
+  const base = msg.headers;
+  msg.headers = { get(k) { if (k === 'message-id') throw new Error('bad header'); return base.get(k); } };
+  await worker.email(msg, t.e);   // must not throw
+  assert.ok(t.notes.some((n) => /^Reply NOT SENT: threw bad header/.test(n)), t.notes.join(' || '));
+  assert.ok(t.notes.some((n) => /^Cabinet: filed 1/.test(n)), 'the cabinet step still ran');
+}
+
 // 8. Mail to another address (obp-csv@, cims-hon's routes): no reply, no cabinet.
 {
   const t = env();
