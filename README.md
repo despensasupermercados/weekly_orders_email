@@ -20,21 +20,21 @@ As of 22 Oct 2026, one thing (Ray answered the floor-model question on 22 Oct; i
   access to cims-hon on 16 Oct. The brief and a prompt to paste are in
   [`docs/cims-hon-ordering-rules-handoff-2026-10-16.md`](docs/cims-hon-ordering-rules-handoff-2026-10-16.md).
 
-**ON MIGUEL (28 Dec 2026), two steps.**
+**ON MIGUEL (28 Dec 2026), one step left.**
 
-1. **Route `usage@cims.work` to this Worker. NOT LIVE YET:** a test mail on 28 Dec bounced
-   with `550 5.1.1 Address does not exist` from `route1.mx.cloudflare.net`, the same answer
-   azamara@ gave on 10 Sep before its rule existed. Cloudflare dashboard → `cims.work` →
-   Email → Email Routing → Routing rules: `usage@cims.work` must be listed, action *Send to a
-   Worker*, destination `weekly-orders-email`, status **Active**. A session cannot do this
-   step: its Cloudflare connector has no Email Routing tools.
+1. ~~Route `usage@cims.work` to this Worker.~~ **LIVE since 28 Dec 21:08 UTC.** The first
+   test mail that evening bounced `550 5.1.1` (no rule yet); a session then created the
+   rule in the Cloudflare dashboard, and ingest_log rows 4576-4577 show the next test read
+   and answered ("Your email had no file in it"). A route is live when a mail reaches
+   ingest_log, not when someone says the rule was added.
 2. **Set the secret `CABINET_UPLOAD_KEY`** (Workers & Pages → `weekly-orders-email` →
    Settings → Variables and Secrets → Add → type *Secret*). The value is the add-only
    cabinet key that starts `up_`, held in Brain record `recY7h1nKjm7GYeMo` (it can only add
    files: no read, list, overwrite or delete). Until it is set every file is logged
    `Cabinet NOT FILED: ... CABINET_UPLOAD_KEY is not set` and night check 8 reports it.
+   Proven missing at 21:23 UTC on 28 Dec: ingest_log 4582, a real xlsx, exactly that line.
 
-Verify both with one mail: send any brand file to `usage@cims.work`, then
+Verify with one mail: send any brand file to `usage@cims.work`, then
 `SELECT ts, note FROM ingest_log WHERE note LIKE 'Usage export%' OR note LIKE 'Cabinet%' OR note LIKE '%eply%' ORDER BY id DESC LIMIT 5`.
 
 **Since 28 Dec (src/lib/mailBack.js):** a file sent to usage@ or azamara@ that is not read

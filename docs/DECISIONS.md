@@ -788,6 +788,89 @@ Lesson for the list above: **production answered back on bug 1 within eleven
 days; bugs 2 to 4 were latent and only a re-read by execution found them.**
 Read the live log before the code, then the code with a fault injected.
 
+## Review of 28 Dec 2026 — the logic audit: twenty-three proven faults (PR #83)
+
+Miguel, 28 Dec: "do a full logic audit .. of the entire work .. and fix gaps and
+errors .. and bugs". Three read-only reviews covered every module (rendering and
+rules; the ingest parsers; the supporting checks). Nothing was fixed on a
+reading alone: each finding was reproduced by running the code first, each fix
+carries the finding in a comment beside it, and each has a test that fails
+without it (`test/audit28dec.test.mjs` pure, `test/audit28decDb.test.mjs` on
+SQLite with the real SQL, one case appended to `watchdog.test.mjs`). Fault
+injection: 39 of 39 reverted fixes caught; 41 of 41 test files pass. Live D1 was
+read before fixing: none of these had yet bitten in production data on 28 Dec
+(0 non-ISO dates, 0 NULL ships, 0 parked MLS rows, 0 negative usage rows), which
+is the point of fixing them now.
+
+What a crew or Ray would have seen:
+
+1. **An Azamara loading with no PO was "skippable"** when a PO'd loading sat
+   within 35 days of it (`due.js`). Journey's 10 Mar and 14 Jan loadings were
+   silent in the voyage section while the stockout section told the crew to add
+   toner to them. Miguel, 24 Sep: every Azamara loading needs its PO. Fixed:
+   never skippable for Azamara.
+2. **The stockout walk stopped at 120 days** (`runwayDb.js`). A dry day 132
+   days out inside a quarterly Azamara cycle read null on 28 Dec and 4 Jan; the
+   order it belonged on closed 5 Jan. Fixed: the horizon follows the open
+   order's cycle.
+3. **Quantities were planned on the rounded rate** (`runway.js`): 7/6 printed
+   as 1.2 and "Add 3" where the arithmetic says 2. Fixed: `rate_exact`.
+4. **A negative last month dropped the item** (`runwayDb.js` RATE): -3 beat the
+   average of 6. Fixed: a negative last month falls back to the average.
+5. **Three deliveries could not show a skipped loading** (`fallback.js`): the
+   median of [28, 56] is 42, so 56 was "normal". Fixed: with two gaps the
+   shorter is the ship's own interval. A NULL ship in schedule_order also made
+   `NOT IN` return nothing, reading as "every ship scheduled". Fixed.
+6. **One bad date killed the whole Monday send** (`email.js` dateBlock threw on
+   '1/4/2027'). Fixed: a "DATE NOT READ" tile. Also: a ship whose schedule had
+   ended lost its six-month strip; the grid drew one row per spelling of a ship;
+   the header window said six days where due.js says seven; month labels used
+   local time.
+7. **MFD toner was read by the press colour rule** (`quantity.js`): TN324 black
+   plus cyan was "a press missing magenta and yellow"; a TNP75 black hid a
+   press order with no TN634K. Fixed: floor-model codes are left out of the
+   rule. Unknown toner still reads TONER_UNREADABLE.
+8. **"Your schedule has ended (last null)"** went to a ship whose rows had no
+   readable due date (`scheduleStatus.js`). Fixed: unreadable, not stale.
+
+What the ingest would have done:
+
+9. **The MLS swap was not atomic** (`azamaraMls.js`): park, then inserts in
+   batches of 50, then clear. A failure on the second insert left 50 live beside
+   155 parked, and watchdog check 4 read any live row as "swap done" and
+   **deleted the 155**. Fixed: one `db.batch()`, one transaction; the watchdog
+   restores the parked set when it is the fuller copy. Also: '18/12/2026' was
+   written as '2026-18-12' (invalid calendar dates are now "a word"); a red FILL
+   read as a red font; `bgcolor=` fills were not read; "Azamara Journey" was
+   not Journey; a refusal did not name the undated and cancelled rows.
+10. **The inventory and in-transit writes had no short-snapshot guard**
+    (`obpCsv.js`); only the orders file did. A 100-of-1200 write was the newest
+    snapshot and the throw escaped the mail handler, bouncing a mail already
+    read. Fixed: the guard on every file, against distinct keys (the live
+    export carries 6 duplicate ship+part rows), each file fenced, a cut
+    in-transit file (under a tenth of the last) refused. **The month-open was
+    kept once per month**, so a ship missing from the 1st's cut file had no
+    December count; fixed per ship, and the readers (`rayExport.js`) take the
+    month whole.
+11. **Quoted-printable decoded by code point** (`mime.js`): "Rome =E2=80=93"
+    became "Rome â Civitavecchia" and a "Journey=C2=A0" row was dropped.
+    RFC 2047 / RFC 2231 attachment names were not read. Fixed.
+12. **A negative count hit the history gate first** (`anomaly.js`): -2 with
+    three points was "no baseline". Fixed: impossible before any gate.
+13. **A clicks file with a space in its name** never reached its reader
+    (names joined with a space, regex `click\S*\.csv`). Fixed.
+
+Not changed, Miguel's call (rule-level, not bugs; each has a test-free note in
+the code where it applies):
+
+- The 3-month average uses computed counts even where OBP's export figure
+  exists for M-2 and M-3.
+- A spike month that is half of a paired negative month leaves one half in
+  the average.
+- Watchdog check 6 counts par "ships" including warehouses.
+- Two inventory rows for one (ship, part) keep the last one's count; the log
+  line now says how many collapsed.
+
 ## Review of 8 Dec 2026 — three bugs, three wrong claims of mine
 
 Miguel, 8 Dec: "review the code and find bugs and fix them … also review your
