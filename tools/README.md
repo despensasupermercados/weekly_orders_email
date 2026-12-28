@@ -14,6 +14,13 @@ Only this Worker's own `weekly_*` tables are ever written that way.
 
 ## The monthly usage load (first week of every month)
 
+**Since 28 Dec 2026 this is a mail, not a session step.** Jonathan (Ray as backup) sends the
+three brand workbooks to `usage@cims.work` on the first working day of the month, and the
+Worker loads them (`src/lib/rayExport.js`; README, "Ray's monthly usage export"). Check it
+landed: `SELECT ts, note FROM ingest_log WHERE note LIKE 'Usage export%' ORDER BY id DESC LIMIT 5`.
+The steps below are the by-hand way in, for a file that came some other way or a refusal a
+session has to look at. They use the same code.
+
 The email plans on LAST MONTH's usage (Ray, 12 Oct 2026), from Ray's export
 when it is loaded, otherwise from our own counts. Each month:
 

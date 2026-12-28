@@ -20,6 +20,13 @@ As of 22 Oct 2026, one thing (Ray answered the floor-model question on 22 Oct; i
   access to cims-hon on 16 Oct. The brief and a prompt to paste are in
   [`docs/cims-hon-ordering-rules-handoff-2026-10-16.md`](docs/cims-hon-ordering-rules-handoff-2026-10-16.md).
 
+**ON MIGUEL (28 Dec 2026): route `usage@cims.work` to this Worker.** Cloudflare dashboard →
+`cims.work` → Email → Email Routing → Routing rules → Create address: custom address `usage`,
+action *Send to a Worker*, destination `weekly-orders-email` → Save. The code is live; until
+the rule exists, mail to `usage@cims.work` bounces back to the sender (loud, nothing lost).
+A session cannot do this step: its Cloudflare connector has no Email Routing tools.
+Verify: send one brand file, then `SELECT ts, note FROM ingest_log WHERE note LIKE 'Usage export%' ORDER BY id DESC LIMIT 3`.
+
 The three setup steps below are done. How Ray decides what a ship orders, with his words and
 the reasons, is in [`docs/RAY-LOGIC.md`](docs/RAY-LOGIC.md). Decisions, lessons and the
 backlog left unbuilt on purpose are in [`docs/DECISIONS.md`](docs/DECISIONS.md). The monthly
@@ -50,6 +57,19 @@ told you to create both; the code then invented a URL-and-token interface that d
 exist, and a Resend key ended up pasted into a plaintext Worker variable. Do not add them back.
 
 The D1 bindings (`HON`, `ORDERS`, and `MAIL` read-only) and all four crons are in `wrangler.toml`.
+
+### Ray's monthly usage export: `usage@cims.work` (28 Dec 2026)
+
+Jonathan sends OBP's three usage workbooks (Azamara, Royal, Celebrity) on the first working
+day of each month; Ray is the backup. The Worker knows them by their six headers (Part/Supply
+Number, Description, Beginning, Inventory Additions, Ending, Usage), not by the address or the
+file name, so the same files sent to `azamara@cims.work` load too. It finds the month by the
+counts: a November export's Endings equal the 1 Dec month-open. It writes the month to
+`weekly_obp_consumption` as `ray-export` in one batch, replacing our computed rows. A month in
+progress, two months matching equally, or no month-open on file writes nothing and is logged
+`Usage export REFUSED`; the night check reports it to Miguel as critical. Nobody gets an
+email back. The rules live in `src/lib/rayExport.js`; `tools/ray-export.mjs` is the by-hand
+way in and uses the same code.
 
 ### The Azamara route exists and works
 

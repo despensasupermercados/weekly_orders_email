@@ -7,6 +7,27 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **28 Dec — Ray's usage export loads by mail, at `usage@cims.work`.** Miguel:
+  "call use usage@cims.work .. wire it all". Why: the hand step (a session runs
+  tools/ray-export.mjs) failed two months running; on 28 Dec the email told
+  Eclipse to add 11 magenta toners it did not need (RAY-LOGIC.md 6g). Owner:
+  Jonathan sends, Ray is the backup (Miguel: "keep both"). Decided:
+  1. **A new address, not azamara@cims.work.** Miguel: azamara@ for all three
+     brands "is confusing". The code recognises the export by its six headers,
+     so either address loads it; people are told usage@.
+  2. **The month comes from the counts, not the file name.** The newest three
+     month-opens are tried; the one the Endings equal is the month. Two equal
+     matches refuse. Ray's names are loose ("Nov start OBP.xlsx" was October).
+  3. **No reply mail to the sender.** Miguel: "i dont wanna over load people
+     with emails". A refusal is logged and reaches Miguel through night check 8.
+  4. **One D1 batch, literal values.** D1 allows 100 bound parameters a
+     statement; a month is several hundred rows. Numbers go through Number(),
+     text is quoted, the same SQL the hand tool has printed since 19 Oct.
+  The routing rule is Miguel's (a session has no Email Routing tool). Tests:
+  `test/usageMailIn.test.mjs` (real MIME + xlsx through email()), and a case in
+  `test/watchdog.test.mjs`; 13 of 13 injected faults caught. Unverified until
+  the first real mail: CPU time on Ray's full 49-sheet files inside the Worker.
+
 - **8 Dec — review of my own 16-28 Nov code: one wrong reading, one weak
   tie-break.** Miguel: "review the code and find bugs and fix them.. correct
   your logic where wrong."
