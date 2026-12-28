@@ -530,10 +530,10 @@ console.log('ok - watchdog: the ship-name join is checked against the in-transit
   assert.equal(nov16.length, 1, 'October missing on 16 Nov is named');
   assert.equal(nov16[0].severity, 'critical', 'a week past due it repeats weekly');
   assert.match(nov16[0].detail, /^Ray's October usage export from OBP is not loaded\. The Monday email plans on our own October figures, from the counts/);
-  assert.match(nov16[0].detail, /tools\/ray-export\.mjs$/);
+  assert.match(nov16[0].detail, /go to usage@cims\.work, which loads them: Jonathan sends them, Ray is the backup$/);
   const nov9 = await run({ obp: 0, ours: 523 }, '2026-11-09');
   assert.equal(nov9[0].severity, 'warn', 'in its second week it is a warning');
-  assert.match(nov9[0].detail, /from the counts, not OBP's own figure\. Ask Ray/);
+  assert.match(nov9[0].detail, /from the counts, not OBP's own figure\. The three brand files/);
   assert.equal((await run({ obp: 0, ours: 0 }, '2026-11-09'))[0].detail.includes("cims-hon's month-end counts"), true, 'no fallback loaded either: says what is planned on');
   assert.equal((await run({ obp: 443, ours: 0 }, '2026-11-16')).length, 0, 'loaded: silent');
   assert.equal((await run({ obp: 0, ours: 523 }, '2026-11-07')).length, 0, 'first week: not yet due');
@@ -541,4 +541,21 @@ console.log('ok - watchdog: the ship-name join is checked against the in-transit
   assert.match(jan[0].detail, /^Ray's December usage export/, 'January asks for December');
   assert.ok(RAY_EXPORT_DUE_DAY === 8 && RAY_EXPORT_CRITICAL_DAY === 15);
   console.log('ok - watchdog: a missing monthly usage export from Ray is named from the 8th and repeated weekly from the 15th');
+}
+
+// ---- 8. A refused usage export reaches Miguel ----
+// The mail-in (rayExport.js, 28 Dec 2026) writes nothing when the file is a
+// month in progress or matches no count on file, and the sender hears nothing.
+// The refusal check must read it. The usage fragment is listed BEFORE the MLS
+// one, so a query that lost the usage clause falls through to the empty MLS
+// answer and this fails.
+{
+  const note = 'Usage export REFUSED: matches none of the month-opens 2026-12-01; closest 2026-11 (0 of 18 sheets) | files: Royal.xlsx';
+  const rows = [["note LIKE 'Usage export REFUSED%'", [{ ts: '2026-09-09 10:00:00', note }]], ...base];
+  const r = await runWatchdog({ HON: fakeDb(rows) }, TODAY, { repair: false });
+  const f = r.findings.filter((x) => x.check === 'ingest_refused');
+  assert.equal(f.length, 1, `a refused usage export is one finding: ${JSON.stringify(r.findings.map((x) => x.check))}`);
+  assert.equal(f[0].severity, 'critical');
+  assert.match(f[0].detail, /Usage export REFUSED: matches none/);
+  console.log('ok - watchdog: a refused usage export is critical');
 }

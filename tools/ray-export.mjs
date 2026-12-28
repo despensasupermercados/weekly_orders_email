@@ -34,117 +34,22 @@
 // Only consumables are written (the same filter as the September load); the
 // output is INSERT OR REPLACE, so re-running a month replaces it, and a
 // complete export replaces rows computed as a fallback (source 'computed').
+//
+// THE RULES LIVE IN src/lib/rayExport.js since 28 Dec 2026, shared with the
+// mail-in at usage@cims.work. This file is the by-hand way in: files on disk,
+// a month-open saved as JSON, SQL printed for the D1 tool.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import * as lib from '../src/lib/rayExport.js';
 
 const XLSX = createRequire(import.meta.url)('xlsx');
 
-export const CONSUMABLE = /TONER|PAPER|CARD STOCK|GLOSS|RADIANT/i;
-export const NOT_CONSUMABLE = /FEED|ROLLER|KIT/i;
-export const MIN_SHARE = 0.9;   // of a sheet's rows found aboard the ship, how many Endings must equal its count
-export const MIN_SEEN = 5;      // a sheet matched on fewer rows than this is not matched at all
-export const MIN_MAPPED = 0.9;  // of the sheets, how many must map before anything is written
-
-const HEADERS = { part: 'part', description: 'description', begin: 'beginning', add: 'inventory add', end: 'ending', usage: 'usage' };
-const num = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
-
-// Rows from workbooks: { file, code, part_number, description, begin, add, end, usage }.
-// A sheet whose headers do not match is named in `skipped`, never guessed at.
-export function readSheets(workbooks) {
-  const rows = [];
-  const skipped = [];
-  for (const { file, wb } of workbooks) {
-    for (const code of wb.SheetNames) {
-      if (/^summary$/i.test(code.trim())) continue;
-      const a = XLSX.utils.sheet_to_json(wb.Sheets[code], { header: 1, defval: '' });
-      if (!a.length) continue;
-      const h = a[0].map((x) => String(x).trim().toLowerCase());
-      const ix = Object.fromEntries(Object.entries(HEADERS).map(([k, p]) => [k, h.findIndex((x) => x.startsWith(p))]));
-      if (Object.values(ix).some((i) => i < 0)) { skipped.push(`${file} ${code}: headers ${JSON.stringify(a[0])}`); continue; }
-      for (const r of a.slice(1)) {
-        const part = String(r[ix.part] ?? '').trim();
-        if (!part && !String(r[ix.description] ?? '').trim()) continue;
-        rows.push({
-          file, code: code.trim(), part_number: part, description: String(r[ix.description] ?? '').trim(),
-          begin: num(r[ix.begin]), add: num(r[ix.add]), end: num(r[ix.end]), usage: num(r[ix.usage]),
-        });
-      }
-    }
-  }
-  return { rows, skipped };
-}
-
-// Map each sheet code to a ship by Ending = month-open count. A code is mapped
-// only on a clear winner; two codes claiming one ship map neither.
-export function mapSheets(rows, monthOpen) {
-  const open = new Map(monthOpen.map((r) => [`${r.ship}|${String(r.part_number).trim()}`, Number(r.on_hand)]));
-  const ships = [...new Set(monthOpen.map((r) => r.ship))];
-  const codes = [...new Set(rows.map((r) => `${r.file}|${r.code}`))];
-  const result = new Map();
-  const report = [];
-  for (const key of codes) {
-    const rs = rows.filter((r) => `${r.file}|${r.code}` === key);
-    const scored = ships.map((ship) => {
-      let hit = 0, seen = 0;
-      for (const r of rs) {
-        const v = open.get(`${ship}|${r.part_number}`);
-        if (v == null || r.end == null) continue;
-        seen++;
-        if (v === r.end) hit++;
-      }
-      return { ship, hit, seen };
-    }).sort((a, b) => b.hit - a.hit || b.seen - a.seen);
-    const [best, next] = scored;
-    const ok = best && best.seen >= MIN_SEEN && best.hit / best.seen >= MIN_SHARE && (!next || next.hit < best.hit);
-    result.set(key, ok ? best.ship : null);
-    report.push(`${key.replace('|', ' ')} -> ${ok ? best.ship : 'NOT MAPPED'} (${best ? `${best.hit}/${best.seen}` : '0/0'} endings equal the month-open, ${rs.length} rows${best && !ok ? `; best guess ${best.ship}` : ''})`);
-  }
-  const claims = new Map();
-  for (const [key, ship] of result) if (ship) claims.set(ship, [...(claims.get(ship) || []), key]);
-  for (const [ship, keys] of claims) {
-    if (keys.length < 2) continue;
-    for (const k of keys) result.set(k, null);
-    report.push(`CONFLICT: ${keys.join(', ')} all match ${ship}; none mapped`);
-  }
-  return { map: result, report };
-}
-
-const q = (v) => (v == null ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`);
-
-// Everything the CLI does, minus the file system: returns the SQL statements,
-// or refuses with the reason. `refused` set means nothing may be written.
-export function buildLoad({ workbooks, monthOpen, month, batch = 100 }) {
-  if (!/^\d{4}-\d{2}$/.test(String(month))) return { refused: `month must be YYYY-MM, got ${month}` };
-  if (!monthOpen.length) return { refused: 'the month-open file has no rows' };
-  const { rows, skipped } = readSheets(workbooks);
-  if (!rows.length) return { refused: 'no rows read from the workbooks', skipped };
-  const { map, report } = mapSheets(rows, monthOpen);
-  const mapped = [...map.values()].filter(Boolean).length;
-  if (mapped / map.size < MIN_MAPPED) {
-    return {
-      refused: `${mapped} of ${map.size} sheets match the month-open. A complete month's Ending equals the next 1st's count; ` +
-        'this file is a month in progress, the wrong month, or the wrong month-open. Nothing written.',
-      report, skipped,
-    };
-  }
-  const out = [];
-  const bad = [];
-  for (const r of rows) {
-    const ship = map.get(`${r.file}|${r.code}`);
-    if (!ship || !CONSUMABLE.test(r.description) || NOT_CONSUMABLE.test(r.description)) continue;
-    if (r.usage == null) { bad.push(`${ship} ${r.part_number}: no usage figure`); continue; }
-    out.push([ship, r.part_number, r.description, month, r.begin, r.add, r.end, r.usage, 'ray-export']);
-  }
-  const sql = [];
-  for (let i = 0; i < out.length; i += batch) {
-    sql.push('INSERT OR REPLACE INTO weekly_obp_consumption (ship, part_number, description, month, begin_qty, additions, end_qty, usage, source) VALUES\n' +
-      out.slice(i, i + batch).map((v) => `(${v.map(q).join(',')})`).join(',\n') + ';');
-  }
-  return { sql, rows: out.length, ships: new Set(out.map((v) => v[0])).size, report, skipped, bad };
-}
+export const { CONSUMABLE, NOT_CONSUMABLE, MIN_SHARE, MIN_SEEN, MIN_MAPPED, mapSheets } = lib;
+export const readSheets = (workbooks) => lib.readSheets(workbooks, XLSX.utils);
+export const buildLoad = (opts) => lib.buildLoad({ ...opts, utils: XLSX.utils });
 
 function loadJsonRows(file) {
   const j = JSON.parse(fs.readFileSync(file, 'utf8'));
