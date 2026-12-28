@@ -492,21 +492,18 @@ async function ingestEmail(message, env) {
       return { kind: 'usage', loaded: !r.refused, reason: r.refused || null, unreadable: usage.unreadable, attachments };
     }
 
-    if (!isAzamaraMls(names, subject, body)) {
-      // DO NOT DISCARD SILENTLY. On 9 Sep eighteen ships replied with their
-      // ordering schedules and every one was rejected and thrown away with no
-      // record: not parked, not queued, not recoverable. A one-line log costs
-      // nothing and turns "the files vanished" into "here is what arrived".
-      await logIngest(env, message.from,
-        `not an Azamara MLS, ignored: subject "${subject.slice(0, 90)}"` +
-        (names ? ` | attachments: ${names.slice(0, 140)}` : ' | no attachments'));
-      // cims-hon keeps its own route
-      return { kind: 'ignored', files: filesOf(attachments).length, unreadable: usage.unreadable, attachments };
-    }
+    // THE IDENTITY TEST, BY NAME OR BY CONTENT. The mail is Ray's MLS when its
+    // subject or a filename says "Azamara MLS", when the pasted table carries
+    // the BWS header, or (28 Dec 2026) when an attached workbook does: the
+    // usage export is already recognised by its sheets and not by its name,
+    // and Ray's names are loose. A workbook with no SHIP + DELIVERY DATE TO
+    // BWS row parses to nothing and the mail is ignored, as before.
+    const named = isAzamaraMls(names, subject, body);
 
     // The table is usually PASTED into the body, not attached - exactly the
-    // case the cims-hon handler returns early on.
-    let rows = parseAzamaraRows(rowsFromHtml(body));
+    // case the cims-hon handler returns early on. The body is read only on a
+    // named MLS: an arbitrary HTML body is not fed to the table parser.
+    let rows = named ? parseAzamaraRows(rowsFromHtml(body)) : [];
 
     // THE WORKBOOK PATH. The table is usually pasted; when it is only attached,
     // read the attachment. Body rows win when both exist (they carry colour).
@@ -523,6 +520,20 @@ async function ingestEmail(message, env) {
           await logIngest(env, message.from, `workbook ${w.filename} could not be read: ${String(e && e.message || e)}`);
         }
       }
+    }
+
+    if (!named && !rows.length) {
+      // DO NOT DISCARD SILENTLY. On 9 Sep eighteen ships replied with their
+      // ordering schedules and every one was rejected and thrown away with no
+      // record: not parked, not queued, not recoverable. A one-line log costs
+      // nothing and turns "the files vanished" into "here is what arrived".
+      await logIngest(env, message.from,
+        `not an Azamara MLS, ignored: subject "${subject.slice(0, 90)}"` +
+        (names ? ` | attachments: ${names.slice(0, 140)}` : ' | no attachments'));
+      // cims-hon keeps its own route. A workbook that would not open is named
+      // to the sender (mailBack.js) together with any the usage test could not read.
+      const unreadable = [...new Set([...usage.unreadable, ...unopened])];
+      return { kind: 'ignored', files: filesOf(attachments).length, unreadable, attachments };
     }
 
     // NEVER WRITE A NULL LOADING DATE: it drops that ship out of the weekly

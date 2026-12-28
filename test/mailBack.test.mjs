@@ -169,6 +169,19 @@ for (const [label, msg, opts, why] of [
   assert.equal(t.uploads.length, 1, 'the MLS is filed');
 }
 
+// 6a. The MLS under a name that says nothing, at azamara@: read by its columns, loaded, nobody mailed.
+{
+  const head = ['SHIP', 'DELIVERY DATE TO BWS', 'PORT', 'COUNTRY', 'SHIP LOAD DATE', 'MONTH', 'PO NUMBER'];
+  const rows = [['Journey', '2027-03-15', 'Venice', 'Italy', '2027-05-05', 'Mar', 'P1'], ['Onward', '2027-02-11', 'Athens', 'Greece', '2027-04-24', 'Feb', '']];
+  const t = env();
+  await worker.email(message([['schedule dec.xlsx', xlsx(rows, head)]], { from: 'Ray.Guerra@dg3.com', to: 'azamara@cims.work', subject: 'FW: updated' }), t.e);
+  assert.ok(t.notes.some((n) => /^Azamara MLS \(from schedule dec\.xlsx, sheet "EC"\): 2 rows, 1 with no PO/.test(n)), `loaded by content: ${t.notes.join(' || ')}`);
+  assert.ok(!t.notes.some((n) => /not an Azamara MLS/.test(n)));
+  assert.equal(t.mails.length, 0, 'a file that loads is not answered');
+  assert.equal(t.uploads.length, 1, 'filed');
+  assert.match(t.uploads[0].q.note, /mls loaded/);
+}
+
 // 6b. A workbook that will not open, at azamara@: the reply says so, not "no row had the columns".
 {
   const t = env();
