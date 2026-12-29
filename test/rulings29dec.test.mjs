@@ -119,7 +119,7 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
 // ---- 2. The spike check reads the paired months ----
 {
   const today = '2026-12-28'; // three: Sep, Oct, Nov; six: Jun..Nov
-  const { hon, item, text } = fresh(today);
+  const { hon, item, obpRow, text } = fresh(today);
   const T = 'TN619M MAGENTA TONER';
   // P: September 36 then October -20 (a receipt booked late): read together 8 and 8.
   item('P', 'A3VX330', T, [['2026-05', 50, 0], ['2026-06', 50, 5], ['2026-07', 50, 5], ['2026-08', 50, 5], ['2026-09', 50, 36], ['2026-10', 70, 0], ['2026-11', 70, 5]]);
@@ -128,9 +128,16 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
   item('Q', 'A3VX330', T, [['2026-05', 50, 0], ['2026-06', 50, 5], ['2026-07', 50, 5], ['2026-08', 50, 80], ['2026-09', 60, 0], ['2026-10', 60, 5], ['2026-11', 60, 7]]);
   // R: a plain mistyped September (30 for one box), as since 17 Nov.
   item('R', 'A3VX330', T, [['2026-05', 50, 0], ['2026-06', 50, 5], ['2026-07', 50, 5], ['2026-08', 50, 5], ['2026-09', 50, 30], ['2026-10', 50, 5], ['2026-11', 50, 5]]);
+  // S: R's counts, plus Ray's figure for May (seven months back, outside the
+  // six): it must not enter the series, or its 1000 would be the "spike" and
+  // September's 30 would stand.
+  item('S', 'A3VX330', T, [['2026-05', 50, 0], ['2026-06', 50, 5], ['2026-07', 50, 5], ['2026-08', 50, 5], ['2026-09', 50, 30], ['2026-10', 50, 5], ['2026-11', 50, 5]]);
+  obpRow('S', 'A3VX330', T, '2026-05', 1000);
   const r = await fleetRunway(hon, today);
   const by = Object.fromEntries(r.findings.map((f) => [f.ship, f]));
-  assert.ok(by.P && by.Q && by.R);
+  assert.ok(by.P && by.Q && by.R && by.S);
+  assert.equal(by.S.rate_avg_skipped, 'Sep', 'a figure on file seven months back is outside the six the spike check reads');
+  assert.equal(by.S.rate_avg, 5);
   assert.equal(by.P.rate_avg_skipped, null, 'P: 8 and 8 are nobody\'s spike; the raw 36 was');
   assert.ok(near(by.P.rate_avg, (8 + 8 + 5) / 3), `P: both halves stay: ${by.P.rate_avg}`);
   assert.equal(by.P.rate_avg_months, 3);

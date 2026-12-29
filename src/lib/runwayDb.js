@@ -143,7 +143,10 @@ export async function fleetRunway(hon, today, opts = {}) {
   // ... and for EVERY month in the window, not only last month (Miguel, 29
   // Dec 2026; the `usedo` CTE below says why).
   const obpall = haveObp
-    ? `SELECT ship, part_number, month, usage, source FROM ${CSV_CONSUMPTION} WHERE month >= ?5 AND month < ?1`
+    // Strictly after ?5: the counts' first month (?5) has no month before
+    // it to measure from, so the six months the spike check reads are the
+    // six after it, and a figure on file for ?5 itself is outside them.
+    ? `SELECT ship, part_number, month, usage, source FROM ${CSV_CONSUMPTION} WHERE month > ?5 AND month < ?1`
     : `SELECT NULL ship, NULL part_number, NULL month, NULL usage, NULL source WHERE 0`;
 
   // TONER SENT TO ANOTHER SHIP, read from the receiving ship's order lines
