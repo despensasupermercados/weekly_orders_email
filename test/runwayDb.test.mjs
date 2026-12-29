@@ -407,21 +407,29 @@ console.log('     never at a container whose order already closed; no schedule -
     ['Ascent', 'P85', '20 LBS 8.5 x 11 DG3 PAPER', '2026-09', 44, 40, 35, 39, 'ray-export'],
     ['Star', 'TN619C', 'TN619C CYAN TONER', '2026-09', 11, 0, 8, 0, 'ray-export'],
     ['Hero2', 'TN619C', 'TN619C CYAN TONER', '2026-09', 4, 0, 1, 3, 'ray-export'],
-    ['Ascent', 'P85', '20 LBS 8.5 x 11 DG3 PAPER', '2026-08', 50, 0, 44, 99, 'ray-export']]); // ANOTHER MONTH: never read for October
+    // ANOTHER MONTH: never last month's figure. Since 29 Dec 2026 it IS a month
+    // of the average: the counts booked the 40 in July (July 50, August 6), OBP
+    // in August (46), so the average is read from OBP's books where it has them.
+    ['Ascent', 'P85', '20 LBS 8.5 x 11 DG3 PAPER', '2026-08', 50, 40, 44, 46, 'ray-export']]);
   const after = await run();
   assert.equal(after.source.consumption, 'obp');
   assert.equal(after.findings.filter((f) => f.ship === 'Ascent').length, 1, 'one row per item: the August OBP row must not join in');
   const a1 = after.findings.find((f) => f.ship === 'Ascent');
-  assert.equal(a1.rate, 39, 'OBP\'s 39 over the computed 49, and never August\'s 99');
-  assert.equal(a1.rate_last, 39); assert.equal(a1.rate_source, 'obp');
-  assert.equal(a1.rate_avg, 35, 'the average stays the computed one: July 50, August 6, September 49');
+  assert.equal(a1.rate_last, 39, 'OBP\'s 39 over the computed 49, and never August\'s 46'); assert.equal(a1.rate_source, 'obp');
+  assert.equal(a1.rate_avg, 45, 'the average takes OBP\'s months where it has them: July 50 (counts), August 46 (OBP), September 39 (OBP)');
   assert.equal(a1.rate_avg_months, 3);
+  assert.deepEqual(a1.rate_avg_obp, ['Aug', 'Sep'], 'and names them');
+  assert.equal(a1.rate, 45, 'the higher of 39 and 45');
   const st = after.findings.find((f) => f.ship === 'Star');
   assert.equal(st.rate_last, 0, 'OBP says zero');
-  assert.equal(st.rate, 7, 'a zero month falls back to the computed average (9, 9, 3)');
+  // Since 29 Dec 2026 September in the average is OBP's 0 too, not the count's 3.
+  assert.equal(st.rate, 6, 'a zero last month falls back to the average, and that average reads OBP\'s September: (9, 9, 0)');
+  assert.deepEqual(st.rate_avg_obp, ['Sep']);
   const h = after.findings.find((f) => f.ship === 'Hero2');
   assert.ok(h, 'an item with no count history but an OBP figure is measured');
-  assert.equal(h.rate, 3); assert.equal(h.rate_source, 'obp'); assert.equal(h.rate_avg, null); assert.equal(h.rate_avg_months, 0);
+  assert.equal(h.rate, 3); assert.equal(h.rate_source, 'obp');
+  // Since 29 Dec 2026 a month with a figure on file and no count history is a month of the average.
+  assert.equal(h.rate_avg, 3); assert.equal(h.rate_avg_months, 1);
   console.log('ok - runwayDb: OBP\'s own monthly usage is last month\'s figure where it exists; computed otherwise; the email can say which');
 }
 

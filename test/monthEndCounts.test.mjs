@@ -90,7 +90,8 @@ const crew = renderWeekly([], [], today, { ...opts, coverage: cov, audience: 'sh
 assert.ok(!/ran short|COULD NOT CHECK|consumption_snapshot/.test(crew), 'a crew never reads a data problem');
 
 // The crew's line names the rule that ran, and that the six-month one did not.
-assert.ok(crew.includes('4 last month (OBP) · 1 average of 2 months · we plan on last month · no 6-month figure'), `floor-model item without six months says so: ${crew.slice(crew.indexOf('TN324BK'), crew.indexOf('TN324BK') + 260)}`);
+// Since 29 Dec 2026 OBP's October is a month of the average: (1 + 1 + 4) / 3 = 2, named.
+assert.ok(crew.includes('4 last month (OBP) · 2 average of 3 months (Oct OBP) · we plan on last month · no 6-month figure'), `floor-model item without six months says so: ${crew.slice(crew.indexOf('TN324BK'), crew.indexOf('TN324BK') + 260)}`);
 assert.ok(!/PAPER[^]*?no 6-month figure/.test(fleet.slice(fleet.indexOf('B · 20 LBS'), fleet.indexOf('B · 20 LBS') + 400)), 'paper never claims or disclaims the six-month rule');
 
 // Once October's counts arrive the same run is whole again.

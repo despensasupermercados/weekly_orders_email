@@ -76,14 +76,16 @@ const text = (findings, ship) => renderWeekly([], [], today, { gaps: [], deliver
   assert.equal(by.B.rate_source, 'calc', 'our fallback row is not OBP\'s figure');
   assert.equal(by.C.rate_source, 'calc', 'no row: the computed figure');
   assert.equal(by.A.rate_last_months, 1);
-  assert.ok(text([by.A], 'A').includes('11 last month (OBP) · 9 average of 3 months · we plan on last month'), `A carries the tag: ${text([by.A], 'A').slice(0, 300)}`);
+  // Since 29 Dec 2026 the average takes Ray's figure for October too, and says so.
+  assert.ok(text([by.A], 'A').includes('11 last month (OBP) · 9 average of 3 months (Oct OBP) · we plan on last month'), `A carries the tag: ${text([by.A], 'A').slice(0, 300)}`);
   assert.ok(text([by.B], 'B').includes('11 last month · 9 average of 3 months · we plan on last month'), `B prints the same figures without it: ${text([by.B], 'B').slice(0, 300)}`);
   assert.ok(!text([by.B], 'B').includes('(OBP)'), `B carries no tag: ${text([by.B], 'B').slice(0, 300)}`);
   assert.ok(!text([by.C], 'C').includes('(OBP)'), 'C carries no tag');
   assert.equal(r.source.consumption, 'obp', 'the run reads as OBP-sourced when any export row exists for the month');
 }
 // An item with no count history at all (a ship new to the export) is measured
-// from the table row alone; the tag still follows the row's source.
+// from the table row alone; the tag still follows the row's source. Since 29
+// Dec 2026 that month is a month of the average too (one month, the same 11).
 {
   const { hon, item, obpRow, db } = fresh();
   item('E', 'A3VX430', 'TN619C CYAN TONER', []);
@@ -94,12 +96,13 @@ const text = (findings, ship) => renderWeekly([], [], today, { gaps: [], deliver
   const e = r.findings.find((x) => x.ship === 'E'); const f = r.findings.find((x) => x.ship === 'F');
   assert.ok(e && f, 'both measured from the table row');
   assert.equal(e.rate_source, 'calc'); assert.equal(f.rate_source, 'obp');
-  assert.equal(e.rate_avg_months, 0);
+  assert.equal(e.rate_avg_months, 1);
+  assert.equal(e.rate_avg, 11);
 }
-// (The adjacency guards on the pair, prev_mi = mi - 1 and next_mi = mi + 1,
-// cannot be reached inside the four-month window the query reads: a month
-// with a consecutive predecessor whose previous measurable month is NOT the
-// month before it needs five months. They stay as guards for a wider window.)
+// (The adjacency guards on the pair, prev_mi = mi - 1 and next_mi = mi + 1:
+// since 29 Dec 2026 the query reads seven months, so a month with a
+// consecutive predecessor whose previous measurable month is NOT the month
+// before it can occur; test/rulings29dec.test.mjs covers the wider window.)
 // The run-level source: a month with only computed rows is 'computed', an empty table 'calc'.
 {
   const { hon, item, obpRow } = fresh();
