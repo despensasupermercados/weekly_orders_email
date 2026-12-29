@@ -209,6 +209,33 @@ export function mapInventory(rows, snapshotDate) {
     .filter((r) => r.ship && r.part_number);
 }
 
+// TWO ROWS FOR ONE (ship, part) IN THE EXPORT. The 28 Dec 2026 file had six
+// such pairs (3825 rows, 3819 keys) and the table's primary key kept whichever
+// came last in the file. Miguel, 29 Dec 2026: the row the ship last updated
+// wins (UpdateDate), the last in the file on a tie, and every pair is named
+// in the log so the next export shows what they are. Not summed: a second
+// record is as likely a stale re-entry of the same stock as a second
+// location, and a doubled count hides a stockout.
+export function collapseInventory(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    const k = `${r.ship}|${r.part_number}`;
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(r);
+  }
+  const kept = [];
+  const pairs = [];
+  for (const group of by.values()) {
+    if (group.length === 1) { kept.push(group[0]); continue; }
+    let win = group[0];
+    for (const r of group) if ((r.update_date || '') >= (win.update_date || '')) win = r;
+    kept.push(win);
+    const d = (r) => `${r.on_hand ?? '?'} on ${r.update_date || 'no date'}`;
+    pairs.push(`${win.ship} ${win.part_number}: kept ${d(win)}, dropped ${group.filter((r) => r !== win).map(d).join(', ')}`);
+  }
+  return { rows: kept, pairs };
+}
+
 export function mapIntransit(rows, snapshotDate) {
   return rows
     .map((r) => ({
@@ -483,7 +510,9 @@ export async function ingestObpCsv(hon, attachments, today) {
   // `refused`, today's partial rows are dropped, and the next file is read.
   if (inv) try {
     const raw = parseCsv(textOf(inv));
-    const rows = mapInventory(raw, today).map((r) => ({ ...r, source: 'csv' }));
+    const filed = mapInventory(raw, today).map((r) => ({ ...r, source: 'csv' }));
+    const dup = collapseInventory(filed);
+    const rows = dup.rows;
     const miss = missingHeaders(raw, 'inventory');
     const blank = rows.filter((r) => r.on_hand == null).length;
     const total = rows.reduce((a, r) => a + (r.on_hand || 0), 0);
@@ -504,10 +533,11 @@ export async function ingestObpCsv(hon, attachments, today) {
         const kept = await keepMonthOpen(hon, today);
         if (kept) out.month_open = kept;
       } catch (e) { out.refused.push(`month-open copy threw: ${String((e && e.message) || e)}`); }
-      out.inventory = rows.length;
-      // Two rows for one (ship, part) keep the LAST one's count (INSERT OR
-      // REPLACE); the file's count is logged, so say how many rows that lost.
-      if (keys < rows.length) out.inventory_duplicates = rows.length - keys;
+      out.inventory = filed.length;
+      // Two rows for one (ship, part): the newest UpdateDate was kept
+      // (collapseInventory); the file's count is logged, so say how many rows
+      // that lost and which they were.
+      if (dup.pairs.length) { out.inventory_duplicates = filed.length - rows.length; out.inventory_duplicate_keys = dup.pairs; }
       out.inventory_ships = new Set(rows.map((r) => r.ship)).size;
       out.inventory_newest_update = rows.reduce((m, r) => (r.update_date && r.update_date > m ? r.update_date : m), '');
     }

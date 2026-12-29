@@ -12,7 +12,7 @@ import { require_, columnsOf } from './schema.js';
 import { runsOutFirst, withQuantity, byDueDate, isFloorModel, FLOOR_MODEL_MONTHS } from './runway.js';
 import { obpSource, CSV_CONSUMPTION, CSV_ORDERS } from './obpSource.js';
 import { transfersOutSql, NO_TRANSFERS_SQL, TRANSFER_COLS } from './transfers.js';
-import { skippedMonth, rateWithout } from './spike.js';
+import { skipFromSeries, parseDetail, rateWithout } from './spike.js';
 
 // The consumables the fleet orders [recQ2a7KrEQhosimV]. Matched on description:
 // the black toner part number already changed once (TN619K -> TN634K) and a
@@ -117,7 +117,9 @@ export async function fleetRunway(hon, today, opts = {}) {
   };
   const monthName = (ym) => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(String(ym).slice(5, 7)) - 1];
   const month = String(today).slice(0, 7);
-  const fromMonth = monthsBack(month, 4);
+  // The three months of the average start here; the counts are read from
+  // sixFrom (below) so the spike check sees six paired months.
+  const avgFrom = monthsBack(month, 3);
 
   // OBP'S OWN FIGURE FOR LAST MONTH, WHEN WE HAVE IT. Ray's monthly export
   // (14 Oct 2026, September, three files by brand) is what he plans on. Our
@@ -138,6 +140,14 @@ export async function fleetRunway(hon, today, opts = {}) {
   const obpm = haveObp
     ? `SELECT ship, part_number, usage, source FROM ${CSV_CONSUMPTION} WHERE month = ?3`
     : `SELECT NULL ship, NULL part_number, NULL usage, NULL source WHERE 0`;
+  // ... and for EVERY month in the window, not only last month (Miguel, 29
+  // Dec 2026; the `usedo` CTE below says why).
+  const obpall = haveObp
+    // Strictly after ?5: the counts' first month (?5) has no month before
+    // it to measure from, so the six months the spike check reads are the
+    // six after it, and a figure on file for ?5 itself is outside them.
+    ? `SELECT ship, part_number, month, usage, source FROM ${CSV_CONSUMPTION} WHERE month > ?5 AND month < ?1`
+    : `SELECT NULL ship, NULL part_number, NULL month, NULL usage, NULL source WHERE 0`;
 
   // TONER SENT TO ANOTHER SHIP, read from the receiving ship's order lines
   // (transfers.js says how and why). Taken off the sender's month below, in
@@ -163,7 +173,7 @@ export async function fleetRunway(hon, today, opts = {}) {
              LAG(c.on_hand) OVER (PARTITION BY c.ship, c.part_number ORDER BY c.month) prev,
              LAG(c.month) OVER (PARTITION BY c.ship, c.part_number ORDER BY c.month) prev_month
         FROM consumption_snapshot c
-       WHERE c.month < ?1 AND c.month >= ?2
+       WHERE c.month < ?1 AND c.month >= ?5
     ), used0 AS (
       -- THE PREVIOUS ROW MUST BE THE PREVIOUS MONTH. LAG takes the row before,
       -- whatever month it is: with July missing, August's "usage" would be
@@ -179,13 +189,44 @@ export async function fleetRunway(hon, today, opts = {}) {
        WHERE c.prev IS NOT NULL
          AND (CAST(substr(c.month, 1, 4) AS INTEGER) * 12 + CAST(substr(c.month, 6, 2) AS INTEGER))
            - (CAST(substr(c.prev_month, 1, 4) AS INTEGER) * 12 + CAST(substr(c.prev_month, 6, 2) AS INTEGER)) = 1
+    ), obpall AS (${obpall}
+    ), usedo AS (
+      -- OBP'S FIGURE FOR ANY MONTH IT IS ON FILE (Miguel, 29 Dec 2026). Until
+      -- then only last month took Ray's export figure; the average still used
+      -- our counts for September while the September export sat in
+      -- weekly_obp_consumption. Eclipse TN619M, 28 Dec 2026: the counts put 2
+      -- in October and 23 in November for the same 25 toners OBP booked as 14
+      -- and 11, so "the higher of last month and the average" compared a
+      -- figure from one set of books with an average from another. Now any
+      -- month with a figure on file takes it (a row our own fallback computed
+      -- too, as last month always has); a negative figure on file is no
+      -- figure and the count stands; a month with a figure and no count
+      -- history is still a month. cu is the count figure (may be negative),
+      -- ou the figure on file (never negative here), src 'obp' Ray's export,
+      -- 'tab' our computed row, 'calc' the counts.
+      SELECT u.ship, u.part_number, u.month, u.mi, u.u cu,
+             CASE WHEN o.usage >= 0 THEN o.usage END ou,
+             CASE WHEN o.usage >= 0 THEN (CASE WHEN COALESCE(o.source, '') <> 'computed' THEN 'obp' ELSE 'tab' END) ELSE 'calc' END src
+        FROM used0 u
+        LEFT JOIN obpall o ON o.ship = u.ship AND o.part_number = u.part_number AND o.month = u.month
+      UNION ALL
+      SELECT o.ship, o.part_number, o.month,
+             (CAST(substr(o.month, 1, 4) AS INTEGER) * 12 + CAST(substr(o.month, 6, 2) AS INTEGER)) mi,
+             NULL cu, o.usage ou,
+             CASE WHEN COALESCE(o.source, '') <> 'computed' THEN 'obp' ELSE 'tab' END src
+        FROM obpall o
+       WHERE o.usage >= 0
+         AND NOT EXISTS (SELECT 1 FROM used0 u WHERE u.ship = o.ship AND u.part_number = o.part_number AND u.month = o.month)
     ), used1 AS (
-      SELECT ship, part_number, month, u, mi,
-             LAG(u)   OVER (PARTITION BY ship, part_number ORDER BY month) prev_u,
-             LAG(mi)  OVER (PARTITION BY ship, part_number ORDER BY month) prev_mi,
-             LEAD(u)  OVER (PARTITION BY ship, part_number ORDER BY month) next_u,
-             LEAD(mi) OVER (PARTITION BY ship, part_number ORDER BY month) next_mi
-        FROM used0
+      SELECT ship, part_number, month, cu, ou, mi, src,
+             LAG(cu)    OVER (PARTITION BY ship, part_number ORDER BY month) prev_cu,
+             LAG(ou)    OVER (PARTITION BY ship, part_number ORDER BY month) prev_ou,
+             LAG(mi)    OVER (PARTITION BY ship, part_number ORDER BY month) prev_mi,
+             LAG(month) OVER (PARTITION BY ship, part_number ORDER BY month) prev_month,
+             LEAD(cu)   OVER (PARTITION BY ship, part_number ORDER BY month) next_cu,
+             LEAD(ou)   OVER (PARTITION BY ship, part_number ORDER BY month) next_ou,
+             LEAD(mi)   OVER (PARTITION BY ship, part_number ORDER BY month) next_mi
+        FROM usedo
     ), used AS (
       -- A NEGATIVE MONTH IS READ TOGETHER WITH THE MONTH BEFORE IT. A receipt
       -- booked in one month and on the shelf in the next (RAY-LOGIC.md 4.4)
@@ -198,14 +239,38 @@ export async function fleetRunway(hon, today, opts = {}) {
       -- as two months of the average. A negative month with no positive
       -- month before it, or a pair that is still negative (the count rose
       -- over two months with nothing booked in), is dropped as before.
-      SELECT ship, part_number, month, u, n FROM (
-        SELECT ship, part_number, month,
-               CASE WHEN u >= 0 AND next_u < 0 AND next_mi = mi + 1 AND u + next_u >= 0 THEN (u + next_u) / 2.0
-                    WHEN u < 0 AND prev_u >= 0 AND prev_mi = mi - 1 AND prev_u + u >= 0 THEN (prev_u + u) / 2.0
-                    WHEN u >= 0 THEN u END u,
-               CASE WHEN u >= 0 AND next_u < 0 AND next_mi = mi + 1 AND u + next_u >= 0 THEN 2
-                    WHEN u < 0 AND prev_u >= 0 AND prev_mi = mi - 1 AND prev_u + u >= 0 THEN 2
-                    ELSE 1 END n
+      -- WITH A FIGURE ON FILE, THE PAIR IS NOT HALVED (29 Dec 2026). The pair
+      -- is read from the counts as before (head: a month followed by a
+      -- negative one; tail: the negative one). A month with a figure on file
+      -- takes that figure. Its partner takes WHAT IS LEFT OF THE PAIR'S TOTAL:
+      -- the two months' counts together are the true two-month usage, OBP's
+      -- figure for one of them is a fact, so the other month is the rest.
+      -- Infinity TN619Y with Ray's October 7 on file: September 16 and
+      -- October -1 are 15 over two months; October is 7, so September is 8,
+      -- not the 16 that stood alone when a month on file was simply left out
+      -- of the pairing. A remainder below zero is dropped as unmeasured. With
+      -- no figure on either side the pair is halved, as since 13 Nov.
+      -- token: 'YYYY-MM=u', then ':obp' when the figure is Ray's, then ':' and
+      -- the pair's first month when the month is one half of a halved pair,
+      -- so spike.js can leave such a pair out whole.
+      SELECT ship, part_number, month, u, n, src, pair,
+             month || '=' || u || CASE WHEN src = 'obp' OR pair <> '' THEN ':' || CASE WHEN src = 'obp' THEN 'obp' ELSE '' END || ':' || pair ELSE '' END token
+        FROM (
+        SELECT ship, part_number, month, src,
+               CASE WHEN ou IS NOT NULL THEN ou
+                    WHEN cu >= 0 AND next_cu < 0 AND next_mi = mi + 1 AND cu + next_cu >= 0 THEN
+                         CASE WHEN next_ou IS NULL THEN (cu + next_cu) / 2.0
+                              WHEN cu + next_cu - next_ou >= 0 THEN cu + next_cu - next_ou END
+                    WHEN cu < 0 AND prev_cu >= 0 AND prev_mi = mi - 1 AND prev_cu + cu >= 0 THEN
+                         CASE WHEN prev_ou IS NULL THEN (prev_cu + cu) / 2.0
+                              WHEN prev_cu + cu - prev_ou >= 0 THEN prev_cu + cu - prev_ou END
+                    WHEN cu >= 0 THEN cu END u,
+               CASE WHEN ou IS NULL AND cu >= 0 AND next_cu < 0 AND next_mi = mi + 1 AND cu + next_cu >= 0 AND next_ou IS NULL THEN 2
+                    WHEN ou IS NULL AND cu < 0 AND prev_cu >= 0 AND prev_mi = mi - 1 AND prev_cu + cu >= 0 AND prev_ou IS NULL THEN 2
+                    ELSE 1 END n,
+               CASE WHEN ou IS NULL AND cu >= 0 AND next_cu < 0 AND next_mi = mi + 1 AND cu + next_cu >= 0 AND next_ou IS NULL THEN month
+                    WHEN ou IS NULL AND cu < 0 AND prev_cu >= 0 AND prev_mi = mi - 1 AND prev_cu + cu >= 0 AND prev_ou IS NULL THEN prev_month
+                    ELSE '' END pair
           FROM used1)
        WHERE u IS NOT NULL
     ), agg0 AS (
@@ -221,11 +286,18 @@ export async function fleetRunway(hon, today, opts = {}) {
       -- Printing "average over 3 months" beside it would claim a sample we do
       -- not have, on the very line added to make the figure auditable. Carry
       -- the count and say the true one.
+      -- THE THREE MONTHS ONLY (?2): the counts run six months back for the
+      -- spike check below; the average stays Ray's three.
       SELECT ship, part_number, AVG(u) avg3, COUNT(u) avg_months,
-             GROUP_CONCAT(month || '=' || u) avg3_detail,
+             GROUP_CONCAT(token) avg3_detail,
              MAX(CASE WHEN month = ?3 THEN u END) lastm_calc,
              MAX(CASE WHEN month = ?3 THEN n END) lastm_calc_months
-        FROM used GROUP BY ship, part_number
+        FROM used WHERE month >= ?2 GROUP BY ship, part_number
+    ), spk AS (
+      -- The six paired months the spike check reads (spike.js): the SAME
+      -- figures the average is made of, so a month paired down to its half is
+      -- judged at its half and a figure on file is judged as it is.
+      SELECT ship, part_number, GROUP_CONCAT(token) spike_detail FROM used GROUP BY ship, part_number
     ), obpm AS (${obpm}),
     -- OBP's last-month figure over the computed one; and an item OBP reports
     -- that has no count history at all still gets a rate from OBP alone.
@@ -306,6 +378,7 @@ export async function fleetRunway(hon, today, opts = {}) {
            ${RATE} rate,
            a.avg3_detail rate_avg_detail,
            a.lastm rate_last, a.avg3 rate_avg, a.avg_months rate_avg_months, a.last_src rate_source, a.lastm_months rate_last_months,
+           k.spike_detail,
            z.six_avg,
            -- NULL STAYS NULL. No row, or a row with no reading, is an absence,
            -- not an empty shelf: the export writes real zeros (1,445 of 3,481
@@ -355,6 +428,7 @@ export async function fleetRunway(hon, today, opts = {}) {
       LEFT JOIN nxt n ON n.ship = a.ship AND n.part_number = a.part_number
       LEFT JOIN open_order o ON o.ship = a.ship AND o.rn = 1
       LEFT JOIN six z ON z.ship = a.ship AND z.part_number = a.part_number
+      LEFT JOIN spk k ON k.ship = a.ship AND k.part_number = a.part_number
      WHERE ${ITEM_FILTER}
        AND (${RATE} > 0 OR z.six_avg > 0)`;
 
@@ -427,31 +501,22 @@ export async function fleetRunway(hon, today, opts = {}) {
   // THE SPIKE MONTH, judged over six months the way cims-hon's record judges
   // it (spike.js), so the email and the handover agree on which month is
   // suspect. One extra read: the six months of counts, with transfers out.
-  const csCols = await columnsOf(hon, 'consumption_snapshot');
-  const csvCols = csCols && csCols.has('source') && csCols.has('opening') ? 'c.source, c.opening' : 'NULL source, NULL opening';
-  const spikeRows = ((await hon.prepare(`WITH xfer AS (${xferSql})
-      SELECT c.ship, c.part_number, c.month, c.on_hand, c.receipts, ${csvCols}, COALESCE(x.qty, 0) xq
-        FROM consumption_snapshot c
-        LEFT JOIN xfer x ON x.ship = c.ship AND x.part_number = c.part_number AND x.month = c.month
-       WHERE c.month >= ?5 AND c.month < ?1`).bind(month, null, null, null, sixFrom).all()).results || []);
-  const seriesBy = new Map();
-  for (const r of spikeRows) {
-    const k = `${r.ship}|${r.part_number}`;
-    if (!seriesBy.has(k)) seriesBy.set(k, []);
-    seriesBy.get(k).push(r);
-  }
-  const rows = ((await hon.prepare(sql).bind(month, fromMonth, prevMonth, today, sixFrom).all()).results || [])
+  const rows = ((await hon.prepare(sql).bind(month, avgFrom, prevMonth, today, sixFrom).all()).results || [])
     .map((r) => {
       const six = r.six_avg == null ? null : Number(r.six_avg);
       const onSix = isFloorModel(r.description) && six > 0;
       if (onSix) return { ...r, rate: six, rate_six: six };
       // THE HIGHER OF LAST MONTH AND THE AVERAGE, the average without a month
-      // that looks mistyped (17 Nov 2026). The SQL RATE is the same rule
-      // before the skip; this is the figure planned on.
-      const skip = skippedMonth(seriesBy.get(`${r.ship}|${r.part_number}`) || [], month);
-      if (!skip) return { ...r, rate: Number(r.rate) || 0, rate_six: null, rate_avg_skipped: null };
-      const w = rateWithout(r.rate_last, r.rate_avg_detail, skip);
-      return { ...r, rate: w.rate, rate_avg: w.avg, rate_avg_months: w.months, rate_six: null, rate_avg_skipped: monthName(skip) };
+      // that looks mistyped (17 Nov 2026), judged on the six paired months the
+      // query built. Before 29 Dec 2026 the check re-derived raw counts and
+      // could call a month a spike that the pairing had already read down to
+      // its half, then drop that half and keep the other.
+      const skip = skipFromSeries(parseDetail(r.spike_detail), month);
+      const w = rateWithout(r.rate_last, r.rate_avg_detail, skip ? skip.months : null);
+      const obp = w.obp.map(monthName);
+      if (!skip) return { ...r, rate: Number(r.rate) || 0, rate_six: null, rate_avg_skipped: null, rate_avg_obp: obp };
+      return { ...r, rate: w.rate, rate_avg: w.avg, rate_avg_months: w.months, rate_six: null,
+               rate_avg_skipped: skip.months.map(monthName).join(' and '), rate_avg_obp: obp };
     })
     .filter((r) => r.rate > 0);
   if (!rows.length) {
@@ -530,6 +595,8 @@ export async function fleetRunway(hon, today, opts = {}) {
         rate_six: r.rate_six,
         // The month left out of the average as one that looks mistyped (spike.js).
         rate_avg_skipped: r.rate_avg_skipped || null,
+        // The months of the average that are Ray's export figures (29 Dec 2026).
+        rate_avg_obp: r.rate_avg_obp || [],
       }, {
         brand: r.brand,
         parQty: r.par_qty == null ? null : Number(r.par_qty),

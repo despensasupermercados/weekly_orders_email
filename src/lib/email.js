@@ -517,7 +517,12 @@ function rateBasis(f) {
   const last = f.rate_last == null ? null : Math.round(f.rate_last);
   const avg = f.rate_avg == null ? null : Math.round(f.rate_avg);
   const n = Number(f.rate_avg_months) || 0;
-  const over = (n > 1 ? ` of ${n} months` : '') + (f.rate_avg_skipped ? `, ${f.rate_avg_skipped} left out (looks mistyped)` : '');
+  // WHOSE MONTHS THE AVERAGE IS MADE OF (29 Dec 2026): "(OBP)" when every
+  // month in it is Ray's export figure, the months named when only some are,
+  // nothing when it is all our counts - the same tag last month carries.
+  const obpMonths = Array.isArray(f.rate_avg_obp) ? f.rate_avg_obp : [];
+  const whose = !obpMonths.length ? '' : (obpMonths.length >= n ? ' (OBP)' : ` (${obpMonths.join(', ')} OBP)`);
+  const over = (n > 1 ? ` of ${n} months` : '') + whose + (f.rate_avg_skipped ? `, ${f.rate_avg_skipped} left out (looks mistyped)` : '');
   const planned = onAverage(f) ? 'the average' : 'last month';
   const lastText = lastMonthText(f, last);
   // The average is printed to the decimal only when it is the figure planned

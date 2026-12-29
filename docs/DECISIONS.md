@@ -7,6 +7,45 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **29 Dec — Rulings after the 28 Dec audit: OBP's figure for any month on
+  file; the spike judged on the paired months; the newest inventory record
+  wins.** Miguel, 29 Dec, on the four rule-level items the audit left to his
+  call: "Implement 1, 2 and 4" (item 3 withdrawn, below).
+  1. **OBP's figure wins for ANY month it is on file**, in the 3-month average
+     exactly as for last month. Until now only last month took the export
+     figure, so September's export sat unused in the December average while
+     the counts stood in for it (Eclipse TN619M, 28 Dec: counts 2 and 23 for
+     the 25 toners OBP booked as 14 and 11). A negative figure on file is no
+     figure: the count stands. A month with a figure and no count history is a
+     month of the average. Our own `computed` row is the month's figure too
+     but is never tagged "(OBP)". A paired negative month with a figure on
+     file on one side is not halved: the partner takes what is left of the
+     pair's total (Infinity TN619Y, Sep 16 / Oct −1, Ray's October 7 on file:
+     September is 8, not 16 and not 7.5); a remainder below zero is
+     unmeasured. The email names whose months the average is made of: "(OBP)"
+     when all of them, "(Sep OBP)" when some. `runwayDb.js` `obpall` and
+     `usedo` CTEs; finding `rate_avg_obp`.
+  2. **The spike check judges the SAME paired months the average is made
+     of.** The query reads seven months of counts (six measurable) and the
+     `spk` CTE hands them to `spike.js skipFromSeries`; a halved pair is ONE
+     observation, left out whole or kept whole, never when last month is in
+     it, and only when one of its months is inside the three. Until now the
+     check re-derived raw counts in JS, could flag a month the pairing had
+     read down to its half, drop that half and keep the other. The three
+     months of the average are unchanged (`?2`). Divergence from cims-hon:
+     HON's `usageAnomaly` still judges raw counts; it has no pairing.
+  3. **WITHDRAWN.** The audit's claim "Watchdog check 6 counts par 'ships'
+     including warehouses" was mine and was not checked against the data: live
+     `par` holds exactly 48 ships, every one real, every one with eligible
+     schedule rows. Nothing to change. Corrected here and in the Brain (log
+     CL-2026-12-28-WOE-05).
+  4. **Two inventory rows for one (ship, part) in the export: the row with
+     the newest UpdateDate wins** (a tie: the last in the file, as before),
+     never summed, and the ingest log names each pair. The 28 Dec export had
+     six such pairs (3825 rows, 3819 keys). `obpCsv.js collapseInventory`;
+     `inventory_duplicate_keys`.
+  Tests: `test/rulings29dec.test.mjs`; the pins in `negativeMonth`, `runwayDb`
+  and `monthEndCounts` moved to the new rule and say so.
 - **28 Dec — A file not read is answered to its sender; every file goes to the
   Brain's cabinet.** Miguel: "if for whatever reason the worker does not read
   it .. send email back to the sender .. saying we can't read the file .. also
@@ -860,16 +899,19 @@ What the ingest would have done:
 13. **A clicks file with a space in its name** never reached its reader
     (names joined with a space, regex `click\S*\.csv`). Fixed.
 
-Not changed, Miguel's call (rule-level, not bugs; each has a test-free note in
-the code where it applies):
+Left to Miguel's call on 28 Dec (rule-level, not bugs), ruled on 29 Dec (the
+decision at the top of this file):
 
 - The 3-month average uses computed counts even where OBP's export figure
-  exists for M-2 and M-3.
+  exists for M-2 and M-3. → Built: OBP's figure for any month on file.
 - A spike month that is half of a paired negative month leaves one half in
-  the average.
-- Watchdog check 6 counts par "ships" including warehouses.
+  the average. → Built: the pair is one observation.
+- ~~Watchdog check 6 counts par "ships" including warehouses.~~ WRONG, my
+  claim, unchecked when written: live `par` has 48 ships, all real, all with
+  eligible schedule rows. Withdrawn.
 - Two inventory rows for one (ship, part) keep the last one's count; the log
-  line now says how many collapsed.
+  line now says how many collapsed. → Built: the newest UpdateDate wins, the
+  log names each pair.
 
 ## Review of 8 Dec 2026 — three bugs, three wrong claims of mine
 

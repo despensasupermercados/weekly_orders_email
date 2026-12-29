@@ -27,8 +27,8 @@ assert.equal(spikeOf([1, 1, 1, 4, 1, 1].map((used, k) => ({ month: `2026-0${k + 
 assert.deepEqual(usedByMonth([{ month: '2026-10', on_hand: 17, receipts: 6, source: 'csv', opening: 22, xq: 4 }]), { '2026-10': 7 });
 
 // The rate without the skipped month: the higher of last month and the clean average.
-assert.deepEqual(rateWithout(15, '2026-07=15,2026-08=30,2026-09=15', '2026-08'), { avg: 15, months: 2, rate: 15 });
-assert.deepEqual(rateWithout(12, '2026-07=15,2026-08=30,2026-09=15', null), { avg: 20, months: 3, rate: 20 });
+assert.deepEqual(rateWithout(15, '2026-07=15,2026-08=30,2026-09=15', '2026-08'), { avg: 15, months: 2, rate: 15, obp: [], skipped: ['2026-08'] });
+assert.deepEqual(rateWithout(12, '2026-07=15,2026-08=30,2026-09=15', null), { avg: 20, months: 3, rate: 20, obp: [], skipped: [] });
 assert.deepEqual(rateWithout(0, '2026-07=2,2026-08=2,2026-09=0', null).rate.toFixed(2), '1.33', 'a zero last month still falls to the average');
 
 console.log('ok - spike: a month that looks mistyped (the twin of cims-hon usageAnomaly) is left out of the 3-month average; last month never is; the plan is the higher of last month and the clean average');

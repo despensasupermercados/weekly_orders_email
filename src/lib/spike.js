@@ -63,29 +63,67 @@ export function usedByMonth(rows) {
   return out;
 }
 
-// The month to leave out of the 3-month average, or null. `month` is the run
-// month; last month is never skipped (it is Ray's figure, the ship corrects it
-// in OBP), and only a month inside the three can be.
+// A token of the query's detail string (runwayDb.js, the `used` CTE):
+// 'YYYY-MM=u', or 'YYYY-MM=u:obp:pair' - u the month's figure, 'obp' when it
+// is Ray's export figure, pair the first month of the two read together when
+// the month is half of a pair. Oldest first.
+export function parseDetail(detail) {
+  return String(detail || '').split(',').filter(Boolean)
+    .map((p) => {
+      const eq = p.indexOf('=');
+      const month = p.slice(0, eq);
+      const [u, src = '', pair = ''] = p.slice(eq + 1).split(':');
+      return { month, u: Number(u), src: src === 'obp' ? 'obp' : 'calc', pair };
+    })
+    .filter((x) => x.month && Number.isFinite(x.u))
+    .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
+}
+
+// THE MONTHS TO LEAVE OUT OF THE 3-MONTH AVERAGE, or null. series: the six
+// paired months before the run month (parseDetail), month: the run month.
+// Judged on the figures the average is made of (Miguel, 29 Dec 2026): a month
+// read together with the negative month after it is judged at its half, and
+// a pair is one observation, left out whole or kept whole. Last month is
+// never skipped (it is Ray's figure, the ship corrects it in OBP), so a pair
+// that includes it stays; and only a month, or a pair with a month, inside
+// the three can be skipped.
+export function skipFromSeries(series, month) {
+  const rows = (series || []).filter((r) => r && r.month && r.u != null);
+  const s = spikeOf(rows.map((r) => ({ month: r.month, used: r.u })));
+  if (!s) return null;
+  const hit = rows.find((r) => r.month === s.month);
+  const months = hit && hit.pair ? rows.filter((r) => r.pair === hit.pair).map((r) => r.month) : [s.month];
+  const last = ymOf(idx(month) - 1);
+  const three = [ymOf(idx(month) - 3), ymOf(idx(month) - 2)];
+  if (months.includes(last) || !months.some((m) => three.includes(m))) return null;
+  return { months, flagged: s.month, used: s.used, typical: s.typical };
+}
+
+// The same judgment from raw count rows in HON's shape, unpaired, as cims-hon
+// reads them (test/spike.test.mjs pins HON's cases). The engine itself judges
+// the paired series the query builds (skipFromSeries).
 export function skippedMonth(rows, month) {
   const used = usedByMonth(rows);
   const months = Array.from({ length: WINDOW }, (_, k) => ymOf(idx(month) - WINDOW + k));
-  const s = spikeOf(months.map((m) => ({ month: m, used: used[m] ?? null })));
-  if (!s) return null;
-  const last = ymOf(idx(month) - 1);
-  const three = [ymOf(idx(month) - 3), ymOf(idx(month) - 2)];
-  return s.month !== last && three.includes(s.month) ? s.month : null;
+  const s = skipFromSeries(months.map((m) => ({ month: m, u: used[m] ?? null, src: 'calc', pair: '' })), month);
+  return s ? s.months[0] : null;
 }
 
 // THE RATE: the higher of last month and the 3-month average, the average
-// taken without the skipped month. detail: 'YYYY-MM=u,...' from the query (a
-// paired negative month appears as its two halves). Returns the average, the
-// months in it, and the rate.
+// taken without the skipped month(s). detail: the query's tokens (parseDetail;
+// a paired negative month appears as its two halves). Returns the average,
+// the months in it, the rate, which of its months are Ray's export figures,
+// and which months were left out.
 export function rateWithout(lastm, detail, skip) {
-  const vals = String(detail || '').split(',').filter(Boolean)
-    .map((p) => { const [m, u] = p.split('='); return { m, u: Number(u) }; })
-    .filter((x) => x.m !== skip && Number.isFinite(x.u));
+  const skips = new Set([].concat(skip || []));
+  const all = parseDetail(detail);
+  const vals = all.filter((x) => !skips.has(x.month));
   const avg = vals.length ? vals.reduce((a, x) => a + x.u, 0) / vals.length : null;
   const last = lastm == null ? null : Number(lastm);
   const rate = last > 0 && avg > 0 ? Math.max(last, avg) : last > 0 ? last : (avg ?? 0);
-  return { avg, months: vals.length, rate };
+  return {
+    avg, months: vals.length, rate,
+    obp: vals.filter((x) => x.src === 'obp').map((x) => x.month),
+    skipped: all.filter((x) => skips.has(x.month)).map((x) => x.month),
+  };
 }

@@ -465,7 +465,7 @@ async function ingestEmail(message, env) {
       await logIngest(env, message.from,
         `OBP CSV: inventory ${r.inventory} rows` +
         (r.inventory_ships ? ` / ${r.inventory_ships} ships, newest UpdateDate ${r.inventory_newest_update}` : '') +
-        (r.inventory_duplicates ? ` (${r.inventory_duplicates} duplicate ship+part rows, last kept)` : '') +
+        (r.inventory_duplicates ? ` (${r.inventory_duplicates} duplicate ship+part rows, newest UpdateDate kept: ${(r.inventory_duplicate_keys || []).slice(0, 8).join('; ')}${(r.inventory_duplicate_keys || []).length > 8 ? '; ...' : ''})` : '') +
         `, intransit ${r.intransit} rows` +
         `, orders ${r.orders} rows` +
         (r.orders_unchanged ? ' (unchanged since the earlier mail, not rewritten)' : '') +
