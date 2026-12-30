@@ -125,12 +125,21 @@ export function whyNotRead(outcome, to) {
     const r = String(outcome.reason || '');
     let why = 'The file did not pass our checks, so nothing was loaded.';
     let todo = `Check the export and send it again to ${USAGE_INBOX}.`;
-    if (/matches none of the month-opens/.test(r)) {
-      why = 'The stock counts in the file do not match the start of any month we hold. This usually means the export was run before the month closed, or covers only part of a month.';
-      todo = `Run the export for the full month (the 1st to the last day) and send it again to ${USAGE_INBOX}.`;
+    // NEVER TELL A SENDER TO RUN A CORRECT EXPORT AGAIN. On 30 Dec 2026
+    // Jonathan sent January 2026, complete and correct; the Worker held no
+    // count to check January against and answered "Run the export for the
+    // full month .. and send it again". A file that matches no count we hold
+    // is either a part month or a month we cannot check, and from the file
+    // alone we cannot tell which. The reply says both, and what to do in each.
+    if (/same ship sheets/.test(r)) {
+      why = 'Your email had more than one file for the same ships, so it holds more than one month (or the same file twice). We load one month per email.';
+      todo = `Send one email per month to ${USAGE_INBOX}, with the three files for that month only (Azamara, Royal, Celebrity).`;
+    } else if (/matches none of the month-opens/.test(r)) {
+      why = 'The stock counts in the file do not match the end of any month we hold counts for, so we could not tell which month it covers.';
+      todo = `If the export covers only part of a month, or was run before the month closed, run it for the full month (the 1st to the last day) and send it again to ${USAGE_INBOX}. If it already covers one full month, you do not need to do anything: Miguel is told automatically and will check it on our side.`;
     } else if (/equally/.test(r)) {
       why = 'The counts fit two months equally, so we cannot tell which month the file covers.';
-      todo = `Check the date range of the export, run it for one full month, and send it again to ${USAGE_INBOX}.`;
+      todo = `Check that the export covers one full month (the 1st to the last day). If it does not, run it again for the full month and send it to ${USAGE_INBOX}. If it does, you do not need to do anything: Miguel is told automatically and will check it on our side.`;
     } else if (/no month-open count/.test(r)) {
       why = 'We do not yet hold the stock count for the 1st of the month to check it against.';
       todo = `Send the same file again tomorrow to ${USAGE_INBOX}.`;

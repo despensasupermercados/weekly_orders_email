@@ -160,4 +160,192 @@ function fakeHon(opens = OPENS) {
   assert.ok(notes.some((n) => /^not an Azamara MLS, ignored/.test(n)), `ignored: ${notes.join(' || ')}`);
 }
 
-console.log('ok - usage mail-in: a complete month loads by its counts, a month in progress or an ambiguous month writes nothing and is logged REFUSED, other workbooks pass through');
+// ---- A MONTH OLDER THAN THE MONTH-OPENS (30 Dec 2026) -------------------------
+// Jonathan sent January 2026 on 30 Dec; the Worker held month-opens for 1 Oct,
+// 1 Nov and 1 Dec only and refused three correct files (ingest_log 4673). The
+// month-end counts cims-hon keeps (consumption_snapshot) now serve the months
+// the month-opens do not, matched on consumables only. These run the real SQL
+// on a real SQLite: the guards that matter are in the WHERE clause.
+{
+  const { DatabaseSync } = await import('node:sqlite');
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const back = (n) => { const [y, m] = thisMonth.split('-').map(Number); const i = y * 12 + (m - 1) - n; return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`; };
+  const M1 = back(8), M2 = back(9);            // two older months, inside the window
+  const TOO_OLD = back(16);                    // outside HISTORY_MONTHS (15)
+  // Month-opens on file close back(1) and back(2), as on 30 Dec they closed Nov and Oct.
+  const O1 = `${thisMonth}-01`, O2 = `${back(1)}-01`;
+  // An older month's counts: far from any month-open's, distinct per month and ship.
+  const endH = (ship, month, i) => (ship === 'Eclipse' ? 120 : 160) + i * 3 + (month === M1 ? 0 : 11);
+  const rowsH = (ship, month) => ITEMS.map((d, i) => [`P${i}`, d, 30, 5, endH(ship, month, i), 9 + i]);
+
+  function real({ history = {}, opens = { [O1]: ['2026-11'], [O2]: ['2026-10'] } } = {}) {
+    const db = new DatabaseSync(':memory:');
+    db.exec(`CREATE TABLE ingest_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, source TEXT, sender TEXT, had_attachment INTEGER, note TEXT);
+      CREATE TABLE weekly_obp_month_open (ship TEXT NOT NULL, part_number TEXT NOT NULL, description TEXT, on_hand REAL, update_date TEXT, snapshot_date TEXT NOT NULL, PRIMARY KEY (ship, part_number, snapshot_date));
+      CREATE TABLE consumption_snapshot (ship TEXT NOT NULL, part_number TEXT NOT NULL, month TEXT NOT NULL, on_hand REAL, receipts REAL, source TEXT, opening REAL, PRIMARY KEY (ship, part_number, month));
+      CREATE TABLE weekly_obp_consumption (ship TEXT NOT NULL, part_number TEXT NOT NULL, description TEXT, month TEXT NOT NULL, begin_qty REAL, additions REAL, end_qty REAL, usage REAL NOT NULL, source TEXT, loaded_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (ship, part_number, month));`);
+    const o = db.prepare('INSERT INTO weekly_obp_month_open (ship, part_number, on_hand, snapshot_date) VALUES (?, ?, ?, ?)');
+    for (const [date, [m]] of Object.entries(opens)) for (const ship of ['Eclipse', 'Infinity']) ITEMS.forEach((d, i) => o.run(ship, `P${i}`, end(ship, m, i), date));
+    const h = db.prepare('INSERT INTO consumption_snapshot (ship, part_number, month, on_hand) VALUES (?, ?, ?, ?)');
+    for (const [month, fn] of Object.entries(history)) for (const ship of ['Eclipse', 'Infinity']) ITEMS.forEach((d, i) => { const v = fn(ship, i); if (v !== undefined) h.run(ship, `P${i}`, month, v); });
+    const seen = { history: 0 };
+    const hon = {
+      prepare(sql) {
+        const binds = [];
+        const st = { sql, bind(...a) { binds.push(...a); return st; },
+          async all() { if (/FROM consumption_snapshot/.test(sql)) seen.history++; return { results: db.prepare(sql).all(...binds) }; },
+          async first() { return db.prepare(sql).get(...binds) ?? null; },
+          async run() { return db.prepare(sql).run(...binds); } };
+        return st;
+      },
+      async batch(stmts) { db.exec('BEGIN'); try { for (const x of stmts) db.exec(x.sql); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } },
+    };
+    return { hon, seen,
+      notes: () => db.prepare('SELECT note FROM ingest_log ORDER BY id').all().map((r) => r.note),
+      written: () => db.prepare('SELECT ship, part_number, description, month, end_qty, usage, source FROM weekly_obp_consumption ORDER BY ship, part_number').all() };
+  }
+  const both = (month, rows = rowsH) => xlsx([['EC', rows('Eclipse', month)], ['IN', rows('Infinity', month)]]);
+  // The counts as cims-hon holds them: equal on every consumable, WRONG on the
+  // roller (as the four developers are on 46 ships in the real January counts).
+  const heldAs = (month) => (ship, i) => (i === 6 ? 999 : endH(ship, month, i));
+
+  // H1. The older month loads, as that month, on its consumables.
+  {
+    const t = real({ history: { [M1]: heldAs(M1), [M2]: heldAs(M2) } });
+    await worker.email(message([['Celebrity January.xlsx', both(M1)]]), { HON: t.hon });
+    const w = t.written();
+    assert.equal(w.length, 12, `six consumables per ship, written: ${t.notes().join(' || ')}`);
+    assert.ok(w.every((r) => r.month === M1 && r.source === 'ray-export'), 'the month the counts say, as OBP\'s own figure');
+    assert.ok(!w.some((r) => /ROLLER/.test(r.description)), 'the roller is not a consumable and is not written');
+    assert.deepEqual(w.find((r) => r.ship === 'Eclipse' && r.part_number === 'P1'),
+      { ship: 'Eclipse', part_number: 'P1', description: 'TN619M MAGENTA TONER', month: M1, end_qty: 123, usage: 10, source: 'ray-export' });
+    assert.match(t.notes().find((n) => /^Usage export: /.test(n)),
+      new RegExp(`^Usage export: ${M1} loaded, 12 rows for 2 ships \\(2 of 2 sheets matched the month-end count on file for ${M1}\\)`));
+    assert.equal(t.seen.history, 1, 'one read of the month-end counts, however many months are tried');
+  }
+
+  // H2. Scored on every row, the same file is refused: the roller's count on
+  // file is wrong and 6 of 7 is under MIN_SHARE. That is the rule the
+  // month-opens keep, and why the month-end counts are matched on consumables.
+  {
+    const { buildLoad } = await import('../src/lib/rayExport.js');
+    const counts = ['Eclipse', 'Infinity'].flatMap((ship) => ITEMS.map((d, i) => ({ ship, part_number: `P${i}`, on_hand: heldAs(M1)(ship, i) })));
+    const wb = [{ file: 'a.xlsx', wb: XLSX.read(both(M1), { type: 'array' }) }];
+    assert.match(buildLoad({ workbooks: wb, monthOpen: counts, month: M1, utils: XLSX.utils }).refused, /0 of 2 sheets match the month-open/);
+    assert.equal(buildLoad({ workbooks: wb, monthOpen: counts, month: M1, utils: XLSX.utils, consumablesOnly: true }).rows, 12);
+  }
+
+  // H3. A part number OBP lists twice in a sheet (old paper and DG3 paper,
+  // "8.5 x 11 / 99PRD75632" on 16 ships in January 2026) is held once in the
+  // counts and is not scored; the later row is the one written, as before.
+  {
+    const twice = (ship, month) => { const r = rowsH(ship, month); r.splice(4, 0, ['P4', '20 LBS 8.5 x 11 PAPER', 0, 0, 0, 0]); return r; };
+    const t = real({ history: { [M1]: heldAs(M1) } });
+    await worker.email(message([['Celebrity January.xlsx', both(M1, twice)]]), { HON: t.hon });
+    const w = t.written();
+    assert.equal(w.length, 12, `loaded on the five rows that can be compared: ${t.notes().join(' || ')}`);
+    assert.equal(w.find((r) => r.ship === 'Eclipse' && r.part_number === 'P4').description, '20 LBS 8.5 x 11 DG3 PAPER');
+    assert.equal(w.find((r) => r.ship === 'Eclipse' && r.part_number === 'P4').usage, 13);
+    // The log counts what landed, and says what gave way (January 2026 read "454 rows" for 438 written).
+    assert.match(t.notes().find((n) => /^Usage export: /.test(n)), /loaded, 12 rows for 2 ships \(2 of 2 sheets matched[^)]*\); 2 more rows repeated a part number in their sheet, the later row kept \| files:/);
+  }
+
+  // H4. A month in progress matches no month-open and no month-end count.
+  {
+    const t = real({ history: { [M1]: heldAs(M1), [M2]: heldAs(M2) } });
+    const mid = (ship, month) => rowsH(ship, month).map((r) => [r[0], r[1], r[2], r[3], r[4] + 7, r[5] - 7]);
+    await worker.email(message([['Celebrity OBP.xlsx', both(M1, mid)]]), { HON: t.hon });
+    assert.equal(t.written().length, 0, 'nothing written');
+    const note = t.notes().find((n) => /^Usage export REFUSED: /.test(n));
+    assert.ok(note.includes(`matches none of the month-opens ${O1}, ${O2} nor the month-end counts on file for ${M2} to ${M1}; closest `), note);
+  }
+
+  // H4b. MIN_SHARE holds on the consumables too: one Ending off in six is
+  // 83%, under the bar, and the sheet does not map. (A real sheet has about
+  // eight such rows, so one Ending off fails that sheet; nine sheets in ten
+  // must still pass.)
+  {
+    const t = real({ history: { [M1]: heldAs(M1) } });
+    const oneOff = (ship, month) => rowsH(ship, month).map((r, i) => (i === 0 ? [r[0], r[1], r[2], r[3], r[4] + 2, r[5]] : r));
+    await worker.email(message([['Celebrity OBP.xlsx', both(M1, oneOff)]]), { HON: t.hon });
+    assert.equal(t.written().length, 0, `5 of 6 is not a match: ${t.notes().join(' || ')}`);
+    assert.match(t.notes().find((n) => /REFUSED/.test(n)), /matches none of the month-opens/);
+  }
+
+  // H5. Two older months holding the same counts: refused, never guessed.
+  {
+    const t = real({ history: { [M1]: heldAs(M1), [M2]: heldAs(M1) } });
+    await worker.email(message([['Celebrity OBP.xlsx', both(M1)]]), { HON: t.hon });
+    assert.equal(t.written().length, 0);
+    assert.ok(t.notes().find((n) => /REFUSED/.test(n)).includes(`matches ${M1} and ${M2} equally`), t.notes().join(' || '));
+  }
+
+  // H6. A month a month-open matches never reaches the month-end counts.
+  {
+    const t = real({ history: { [M1]: heldAs(M1) } });
+    await worker.email(message([['Celebrity OBP.xlsx', xlsx([['EC', sheetRows('Eclipse', '2026-11')], ['IN', sheetRows('Infinity', '2026-11')]])]]), { HON: t.hon });
+    assert.equal(t.written().length, 12, t.notes().join(' || '));
+    assert.equal(t.written()[0].month, back(1), 'the month the newest month-open closes');
+    assert.equal(t.seen.history, 0, 'the month-end counts were not read');
+    assert.match(t.notes().find((n) => /^Usage export: /.test(n)), new RegExp(`matched the ${O1} count`));
+  }
+
+  // H7. A month the month-opens cover keeps their test. Its file fails that
+  // test (the roller is off, 6 of 7); the month-end count for the same month,
+  // equal on every consumable, must not let it in by the side door.
+  {
+    const offRoller = (ship) => sheetRows(ship, '2026-11').map((r, i) => (i === 6 ? [r[0], r[1], r[2], r[3], r[4] + 50, r[5]] : r));
+    const t = real({ history: { [back(1)]: (ship, i) => end(ship, '2026-11', i) } });
+    await worker.email(message([['Celebrity OBP.xlsx', xlsx([['EC', offRoller('Eclipse')], ['IN', offRoller('Infinity')]])]]), { HON: t.hon });
+    assert.equal(t.written().length, 0, `refused: ${t.notes().join(' || ')}`);
+    assert.match(t.notes().find((n) => /REFUSED/.test(n)), /matches none of the month-opens/);
+  }
+
+  // H8. THIS MONTH'S COUNT IS NEVER TRIED. A month still running has no
+  // month-end count; if one were written early, a file run the same day would
+  // match it and part of a month would become the planning rate.
+  {
+    const t = real({ opens: {}, history: { [thisMonth]: heldAs(M1) } });
+    await worker.email(message([['Celebrity OBP.xlsx', both(M1)]]), { HON: t.hon });
+    assert.equal(t.written().length, 0, `a month in progress is never loaded: ${t.notes().join(' || ')}`);
+    assert.match(t.notes().find((n) => /REFUSED/.test(n)), /no month-open count on file/);
+  }
+
+  // H9. A count older than the window is not tried.
+  {
+    const t = real({ history: { [TOO_OLD]: heldAs(M1) } });
+    await worker.email(message([['Celebrity OBP.xlsx', both(M1)]]), { HON: t.hon });
+    assert.equal(t.written().length, 0, t.notes().join(' || '));
+  }
+
+  // H10. The month-end counts cannot be read (the table is cims-hon's): the
+  // refusal is the old one, it says why, and nothing throws.
+  {
+    const t = real({ history: { [M1]: heldAs(M1) } });
+    const prepare = t.hon.prepare;
+    t.hon.prepare = (sql) => { if (/FROM consumption_snapshot/.test(sql)) { const st = { bind: () => st, all: async () => { throw new Error('no such table: consumption_snapshot'); } }; return st; } return prepare(sql); };
+    await worker.email(message([['Celebrity OBP.xlsx', both(M1)]]), { HON: t.hon });
+    assert.equal(t.written().length, 0);
+    const note = t.notes().find((n) => /^Usage export REFUSED: /.test(n));
+    assert.match(note, /matches none of the month-opens .* \(the month-end counts could not be read: no such table: consumption_snapshot\); closest /);
+  }
+
+  // H11. ONE MONTH PER MAIL. Two files with the same ship's sheet are refused
+  // by name before any month is tried, even when one of them would load alone.
+  {
+    const t = real({ history: { [M1]: heldAs(M1), [M2]: heldAs(M2) } });
+    await worker.email(message([['Celebrity January.xlsx', both(M1)], ['Celebrity February.xlsx', both(M2)]]), { HON: t.hon });
+    assert.equal(t.written().length, 0, 'neither month is written');
+    const note = t.notes().find((n) => /^Usage export REFUSED: /.test(n));
+    assert.ok(note.includes('two files carry the same ship sheets (EC in "Celebrity January.xlsx" and in "Celebrity February.xlsx")'), note);
+    assert.equal(t.seen.history, 0, 'no month was tried');
+  }
+  // ... and three brand files of one month, no ship twice, still load together.
+  {
+    const t = real({ history: { [M1]: heldAs(M1) } });
+    await worker.email(message([['Celebrity January.xlsx', xlsx([['EC', rowsH('Eclipse', M1)]])], ['Royal January.xlsx', xlsx([['IN', rowsH('Infinity', M1)]])]]), { HON: t.hon });
+    assert.equal(t.written().length, 12, t.notes().join(' || '));
+  }
+}
+
+console.log('ok - usage mail-in: a complete month loads by its counts, the newest from the month-opens and an older one from the month-end counts on consumables; a month in progress, an ambiguous month, this month, or two months in one mail writes nothing and is logged REFUSED; other workbooks pass through');

@@ -19,7 +19,11 @@ three brand workbooks to `usage@cims.work` on the first working day of the month
 Worker loads them (`src/lib/rayExport.js`; README, "Ray's monthly usage export"). Check it
 landed: `SELECT ts, note FROM ingest_log WHERE note LIKE 'Usage export%' ORDER BY id DESC LIMIT 5`.
 The steps below are the by-hand way in, for a file that came some other way or a refusal a
-session has to look at. They use the same code.
+session has to look at. They use the same code. A month older than the month-opens (before
+September 2026) loads by mail from cims-hon's month-end counts (README, "Older months"); by
+hand, save `SELECT ship, part_number, on_hand FROM consumption_snapshot WHERE month = '2026-01'`
+as the month-open file for that month. Every row is scored by hand, so the developers held
+under the wrong part number will refuse it; the mail-in is the way in for those months.
 
 The email plans on LAST MONTH's usage (Ray, 12 Oct 2026), from Ray's export
 when it is loaded, otherwise from our own counts. Each month:

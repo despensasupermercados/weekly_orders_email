@@ -7,6 +7,65 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **30 Dec — A usage export older than the month-opens loads from the
+  month-end counts; a correct file is never sent back.** Miguel, 29 Dec, to
+  Jonathan: send the three OBP usage exports "starting with Jan to Nov 2026".
+  Jonathan sent January 2026 to usage@cims.work on 30 Dec, three correct
+  files. The Worker refused them (ingest_log 4673) and its reply told him to
+  "Run the export for the full month .. and send it again". Miguel, 30 Dec,
+  shown the diagnosis: "Fix everything u have to if needed".
+  1. **Why it was refused.** The month is found by matching each sheet's
+     Ending to the count on the 1st of the next month. The Worker kept those
+     counts (`weekly_obp_month_open`) only since 1 Oct, so it could check
+     September, October and November and nothing older.
+  2. **Older months are matched to cims-hon's month-end counts**
+     (`consumption_snapshot`, read only), tried only when no month-open
+     matches. Its count for month M equals our month-open for the 1st of M+1
+     on every row of the three months both hold (3,550 / 3,817 / 3,817 of the
+     same). One read for all months tried (the table has no index on month),
+     limited to the file's consumable part numbers, the 15 months before this
+     one, never this month or later, never a month a month-open already
+     tried.
+  3. **There the match is on consumables only**, part numbers listed once in
+     the sheet. Every row scored, the January files give 1,632 of 1,833
+     Endings and 6 of 49 sheets: the snapshot holds the four developers under
+     the DG3 part number with the old part's count (184 rows, 46 ships) and
+     holds "8.5 x 11 / 99PRD75632" once where OBP lists it twice (16 rows).
+     On consumables: 397 of 397 Endings, 47 of 49 sheets (HE not in service;
+     LE not yet, five rows that tie). Every other month on file, Dec 2025 to
+     Nov 2026: 26% to 32% of Endings, at most 1 of 49 sheets. The month-open
+     test for the newest months is unchanged, and a month it covers is never
+     retried on the looser row set. `rayExport.js`; proven on the real files
+     through the real code against a copy of the live counts, 18 of 18
+     injected faults caught.
+  4. **The reply never orders a re-run it cannot justify.** A file that
+     matches nothing is a part month or a month we cannot check; the reply
+     says what to do in each case, and "Miguel is told automatically" (night
+     check 8). Same for two months matching equally.
+  5. **One month per mail.** Two files with the same ship's sheet are refused
+     by name before any month is tried, and the reply says "one email per
+     month". Before, each month mapped half the sheets and the sender was told
+     to run the export again.
+  6. **The log counts what is written.** January read "454 rows" for 438
+     written: 16 sheets list 8.5 x 11 twice and INSERT OR REPLACE kept the
+     later row. The later row is still the one kept; the note now says 438 and
+     "16 more rows repeated a part number".
+  - **Not changed, for Miguel's call:** whether those two 8.5 x 11 rows (old
+    paper, DG3 paper) should be ADDED for the month's usage. In January every
+    earlier row is zero, so nothing is lost; in a month where a ship still
+    drew down old paper the later row alone would read low.
+  - **Not loaded by this change:** January itself. The mail of 30 Dec was
+    refused and a refused mail is not replayed; Jonathan sends the files
+    again. October and November are still not on file as OBP's figure
+    (October is ours, `computed`); they load through the month-opens as soon
+    as they are sent.
+  - **Known and left:** a sheet has about eight consumable rows, so one
+    Ending off fails that sheet (45 of 49 must pass). If a real month is
+    refused on near misses, the per-sheet report in the refusal is the
+    evidence to tune on; nothing was loosened on a guess. `mlsLiveSheet.test`
+    fails when the machine's time zone is not UTC (a date one day early);
+    the Worker runs in UTC and `TZ=UTC npm test` is 42 of 42.
+
 - **29 Dec — Rulings after the 28 Dec audit: OBP's figure for any month on
   file; the spike judged on the paired months; the newest inventory record
   wins.** Miguel, 29 Dec, on the four rule-level items the audit left to his
