@@ -87,8 +87,14 @@ function env({ key = 'up_test', replyDomains = 'dg3.com', brainStatus = 200, bra
   assert.equal(m.templateId, 'file-not-read');
   assert.equal(m.subject, 'We could not read your file: OBP usage November');
   assert.match(m.html, /We could not read your usage file\./);
-  assert.match(m.html, /export was run before the month closed/, 'the reason in plain words');
-  assert.match(m.html, /full month \(the 1st to the last day\)/, 'what to do');
+  // 30 Dec 2026: Jonathan's January files were complete and correct, and the
+  // reply ordered him to run them again. A file that matches no count is a
+  // part month OR a month we cannot check; the reply says both, and never
+  // gives the order without the "if".
+  assert.match(m.html, /do not match the end of any month we hold counts for/, 'the reason in plain words');
+  assert.match(m.html, /If the export covers only part of a month, or was run before the month closed, run it for the full month \(the 1st to the last day\)/, 'what to do when it is a part month');
+  assert.match(m.html, /If it already covers one full month, you do not need to do anything: Miguel is told automatically/, 'a correct file is never sent back');
+  assert.ok(!/>Run the export for the full month/.test(m.html), 'never the bare order');
   assert.match(m.html, /Celebrity OBP\.xlsx/, 'names the file');
   assert.ok(!/image001\.png/.test(m.html), 'the signature picture is not a file they sent');
   assert.match(m.idempotencyKey, /^file-not-read:<m-/, 'once per message');
@@ -103,6 +109,21 @@ function env({ key = 'up_test', replyDomains = 'dg3.com', brainStatus = 200, bra
   assert.ok(t.notes.some((n) => /^Usage export REFUSED: /.test(n)));
   assert.ok(t.notes.some((n) => /^Cabinet: filed 1 \| Celebrity OBP\.xlsx cab:/.test(n)), t.notes.join(' || '));
   assert.ok(t.notes.some((n) => /^Reply sent to sender jonathan\.alonzo@dg3\.com: We could not read your usage file\./.test(n)));
+}
+
+// 1b. Two months in one mail (the same ship's sheet in two files): the sender
+// is told "one month per email", not to run the export again. Both files are
+// filed. 30 Dec 2026: Jonathan has ten more months to send.
+{
+  const t = env();
+  await worker.email(message([['Celebrity October.xlsx', GOOD], ['Celebrity November.xlsx', GOOD]]), t.e);
+  assert.equal(t.batches.length, 0, 'nothing written');
+  assert.equal(t.mails.length, 1, `one reply: ${t.notes.join(' || ')}`);
+  assert.match(t.mails[0].html, /more than one file for the same ships/);
+  assert.match(t.mails[0].html, /Send one email per month to usage@cims\.work, with the three files for that month only/);
+  assert.ok(!/full month/.test(t.mails[0].html), 'not sent back to run the export');
+  assert.equal(t.uploads.length, 2, 'both files are filed');
+  assert.ok(t.notes.some((n) => /^Usage export REFUSED: two files carry the same ship sheets \(EC in "Celebrity October\.xlsx" and in "Celebrity November\.xlsx"\)/.test(n)), t.notes.join(' || '));
 }
 
 // 2. A complete month loads: filed, and NOBODY is mailed.

@@ -82,10 +82,17 @@ Number, Description, Beginning, Inventory Additions, Ending, Usage), not by the 
 file name, so the same files sent to `azamara@cims.work` load too. It finds the month by the
 counts: a November export's Endings equal the 1 Dec month-open. It writes the month to
 `weekly_obp_consumption` as `ray-export` in one batch, replacing our computed rows. A month in
-progress, two months matching equally, or no month-open on file writes nothing and is logged
-`Usage export REFUSED`; the night check reports it to Miguel as critical. Nobody gets an
-email back. The rules live in `src/lib/rayExport.js`; `tools/ray-export.mjs` is the by-hand
-way in and uses the same code.
+progress, two months matching equally, or no count on file writes nothing and is logged
+`Usage export REFUSED`; the night check reports it to Miguel as critical and the sender is
+told why (`src/lib/mailBack.js`). A file that loads is not answered. The rules live in
+`src/lib/rayExport.js`; `tools/ray-export.mjs` is the by-hand way in and uses the same code.
+
+**Older months (30 Dec 2026).** The month-opens exist only since 1 Oct 2026 and the three
+newest are tried. A file that matches none of them is tried against cims-hon's month-end
+counts (`consumption_snapshot`, read only) for the 15 months before this one, on its
+consumable rows only, so the January to August 2026 exports Miguel asked Jonathan for load
+the same way. **One month per email**: two files with the same ship's sheet are refused by
+name. Why, with the measurements on Jonathan's real January files: `docs/DECISIONS.md`, 30 Dec.
 
 ### The Azamara route exists and works
 
