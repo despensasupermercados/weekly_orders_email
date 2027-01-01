@@ -154,3 +154,23 @@ console.log('ok - anomaly: a shelf reaching zero is a stockout not a typo, a shi
   assert.match(f.delivered[0].detail, /^A50U501201 \/ 99PRD67071: 20 against a trailing median of 4: 12 received since 2026-10, when it held 8$/);
   console.log('ok - anomaly: a high count the receipts cover is a delivery, not a finding; a slipped digit, a fall and an unknown receipt still report');
 }
+
+// ---- AN ITEM DISCONTINUED BY DECISION IS NOT A COUNT TO CHECK (1 Jan 2027) ----
+// Journey, "8.5x14 20# Report", the live month-end counts Nov 2025 to Nov 2026.
+// Miguel discontinued the paper on Azamara; the ships run it down. The night
+// check of 31 Dec called the last box a mistyped digit.
+{
+  const { DISCONTINUED } = await import('../src/lib/anomaly.js');
+  const mo = (i) => { const m = 10 + i; return `${m > 11 ? 2026 : 2025}-${String((m % 12) + 1).padStart(2, '0')}`; };
+  const journey = [7, 8, 8, 10, 10, 8, 6, 8, 8, 8, 6, 4, 1].map((value, i) => ({ date: mo(i), value, receipts: 0 }));
+  assert.equal(judgeSeries(journey).verdict, 'digit_slip', 'judged as a series it still reads as a typing error');
+  const rows = (item) => journey.map((p) => ({ ship: 'Journey', item, ...p }));
+  const f = findAnomalies(rows('8.5x14 20# Report'));
+  assert.equal(f.findings.length, 0, 'the discontinued paper is not a finding');
+  assert.equal(f.discontinued, 1); assert.equal(f.judged, 0);
+  assert.equal(findAnomalies(rows(' 8.5X14 20# REPORT ')).findings.length, 0, 'however OBP cases or pads it');
+  // Only that item: the same run-down on any other item still reports.
+  assert.equal(findAnomalies(rows('8.5 x 14 #80')).findings.length, 1);
+  assert.ok(DISCONTINUED.every((d) => d.item && d.record), 'every entry names the record that says so');
+  console.log('ok - anomaly: an item discontinued by decision is not judged; the same run-down on any other item still reports');
+}

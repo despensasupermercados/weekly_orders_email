@@ -7,6 +7,21 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **1 Jan 2027 — An item Miguel discontinued is not a count to check.** The
+  night check of 31 Dec read "Journey: 8.5x14 20# Report: 1 against a trailing
+  median of 8 - the shape of a mistyped digit". Miguel asked Jonathan whether
+  the ship still used it; Jonathan, 1 Jan 2027, from Ray: discontinued by
+  Miguel about three months ago. The Brain already held it (recjiG7BquxTOgUGV,
+  Jul-Aug 2026: 8.5 x 14 report paper discontinued on Azamara, replaced by
+  11 x 17 cut on board, ships run the stock down). The session of 1 Jan wrote
+  the question for Jonathan without finding that record: the subject asked was
+  Azamara, the record sits under Ray Guerra. All four Azamara ships hold 0 and
+  have nothing on order; the last receipt was 24 Sep 2026 (Pursuit, 2).
+  `anomaly.js DISCONTINUED` lists the item as OBP writes it with the record
+  that says so; `findAnomalies` does not judge it and counts it apart. Only
+  that item: the same run-down on any other item still reports. On the live
+  table the 6 findings left after PR #88 become 5.
+
 - **1 Jan 2027 — The two 8.5 x 11 rows are added; a high count the receipts
   cover is a delivery, not a count to check.** Miguel, 1 Jan 2027, shown what
   was still open after PR #87: "u do it all whats missinf".
