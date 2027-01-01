@@ -186,6 +186,22 @@ export function judgeSeries(series, opts = DEFAULTS) {
   };
 }
 
+// AN ITEM DISCONTINUED BY DECISION IS NOT A COUNT TO CHECK.
+//
+// Miguel discontinued the 8.5 x 14 report paper on Azamara (Jul-Aug 2026,
+// Brain recjiG7BquxTOgUGV): replaced by 11 x 17 copy paper cut on board,
+// ships run the stock down and then switch. On 31 Dec 2026 the night check
+// read Journey's last box as "1 against a trailing median of 8 - the shape of
+// a mistyped digit", Miguel asked Jonathan whether the ship still used it,
+// and the answer came back on 1 Jan 2027: discontinued, by Miguel. A count
+// running to zero on an item nobody orders any more is the plan working.
+// Listed by the item exactly as OBP writes it; add a line when Miguel
+// discontinues another, with the record that says so.
+export const DISCONTINUED = [
+  { item: '8.5x14 20# Report', since: '2026-08', record: 'recjiG7BquxTOgUGV' },
+];
+const isDiscontinued = (item) => DISCONTINUED.some((d) => d.item.toLowerCase() === String(item).trim().toLowerCase());
+
 // rows: [{ ship, item, date, value }] across the whole fleet.
 export function findAnomalies(rows, opts = DEFAULTS) {
   const by = new Map();
@@ -206,7 +222,9 @@ export function findAnomalies(rows, opts = DEFAULTS) {
   const delivered = [];
   let judged = 0;
   let noBaseline = 0;
+  let discontinued = 0;
   for (const { ship, item, series } of by.values()) {
+    if (isDiscontinued(item)) { discontinued++; continue; }
     const v = judgeSeries(series, opts);
     if (v.verdict === 'no_baseline') { noBaseline++; continue; }
     judged++;
@@ -233,7 +251,7 @@ export function findAnomalies(rows, opts = DEFAULTS) {
       ? (b.since ? b.since.snapshots : 0) - (a.since ? a.since.snapshots : 0)
       : a.severity === 'critical' ? -1 : 1);
 
-  return { findings: out, delivered, judged, no_baseline: noBaseline, series: by.size };
+  return { findings: out, delivered, judged, no_baseline: noBaseline, discontinued, series: by.size };
 }
 
 // ---- the database side ----
