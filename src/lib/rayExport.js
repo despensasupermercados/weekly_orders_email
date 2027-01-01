@@ -77,6 +77,9 @@
 // months (or one file sent twice): each month then maps half the sheets and
 // neither loads. It is refused by name before any month is tried, so the
 // sender is told "one month per email" and not "run it for the full month".
+// The same refusal catches one brand's export saved under another brand's
+// name (1 Jan 2027: a sheet for AD, a Royal ship, in the file named
+// Celebrity); the reply names the two files and the ship (mailBack.js).
 
 export const CONSUMABLE = /TONER|PAPER|CARD STOCK|GLOSS|RADIANT/i;
 export const NOT_CONSUMABLE = /FEED|ROLLER|KIT/i;
@@ -311,7 +314,12 @@ const closest = (list) => list.slice().sort((a, b) => (b.r.mapped || 0) - (a.r.m
 export async function ingestUsageExport(hon, books, { utils, tries = MONTH_OPENS_TRIED, today = new Date().toISOString().slice(0, 10) } = {}) {
   const twice = sameShipTwice(books);
   if (twice) {
-    return { refused: `two files carry the same ship sheets (${twice}): that is two months in one email, or one file sent twice. One month per email. Nothing written.` };
+    // Three causes, and the sheets alone do not say which: two months in one
+    // mail, one file attached twice, or one brand's export saved under another
+    // brand's name (1 Jan 2027, ingest_log 4797: AD, a Royal ship, in the file
+    // named Celebrity). mailBack.js reads the part in brackets to name the
+    // files to the sender; keep its shape.
+    return { refused: `two files carry the same ship sheets (${twice}): two months in one email, one file sent twice, or one brand's export saved under another brand's name. One month per email. Nothing written.` };
   }
   const sheets = readSheets(books, utils);
   const dates = await monthOpenDates(hon, tries);
