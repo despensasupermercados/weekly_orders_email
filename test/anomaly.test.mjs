@@ -109,3 +109,48 @@ console.log('     ordinary movement stays silent, and thin history is never call
 }
 
 console.log('ok - anomaly: a shelf reaching zero is a stockout not a typo, a ship out of service has no baseline, and the Pursuit keystroke still fires');
+
+// ---- A DELIVERY IS NOT A TYPING ERROR (1 Jan 2027) ----------------------------
+// Wonder, 1st transfer roller A50U501201, the live month-end counts and
+// receipts from consumption_snapshot, Nov 2025 to Nov 2026. The night check
+// of 31 Dec reported "20 against a trailing median of 4, 8 robust sigmas out";
+// Miguel asked Jonathan to check the count; the table's own receipts column
+// says 12 came in November on top of the 8 held in October.
+{
+  const mo = (i) => { const m = 10 + i; return `${m > 11 ? 2026 : 2025}-${String((m % 12) + 1).padStart(2, '0')}`; };
+  const wonder = [[4, 0], [4, 0], [4, 0], [4, 0], [4, 0], [0, 0], [4, 4], [8, 4], [8, 0], [8, 0], [4, 0], [8, 4], [20, 12]]
+    .map(([value, receipts], i) => ({ date: mo(i), value, receipts }));
+  assert.equal(wonder[0].date, '2025-11'); assert.equal(wonder[12].date, '2026-11');
+  const bare = judgeSeries(wonder.map(({ date, value }) => ({ date, value })));
+  assert.equal(bare.verdict, 'outlier', 'with no receipts known it reports, as on 31 Dec');
+  assert.match(bare.detail, /^20 against a trailing median of 4, 8 robust sigmas out$/);
+  const v = judgeSeries(wonder);
+  assert.equal(v.verdict, 'delivered');
+  assert.equal(v.received, 12); assert.equal(v.before.value, 8); assert.equal(v.before.date, '2026-10');
+  // The delivery still on the shelf a month later, nothing more received, one used.
+  assert.equal(judgeSeries([...wonder, { date: '2026-12', value: 20, receipts: 0 }]).verdict, 'delivered', 'the same delivery next month');
+  assert.equal(judgeSeries([...wonder, { date: '2026-12', value: 19, receipts: 0 }]).verdict, 'delivered', 'and after one was used');
+  // It is a finding again the moment the receipts stop covering the stock.
+  assert.equal(judgeSeries([...wonder, { date: '2026-12', value: 40, receipts: 0 }]).verdict, 'digit_slip', '20 more appear with nothing received');
+
+  // A slipped digit is not excused by a receipt that does not cover it.
+  const flat = (last, receipts) => [12, 11, 12, 13, 12, 11].map((value, i) => ({ date: mo(i), value, receipts: 0 })).concat([{ date: mo(6), value: last, receipts }]);
+  assert.equal(judgeSeries(flat(120, 0)).verdict, 'digit_slip', 'nothing received: a typing error, as before');
+  assert.equal(judgeSeries(flat(120, 12)).verdict, 'digit_slip', '12 received does not explain a rise of 109');
+  assert.equal(judgeSeries(flat(120, 109)).verdict, 'delivered', '109 received does');
+  // Unknown is not zero: one reading of the episode without a receipts figure excuses nothing.
+  const gap = [...wonder, { date: '2026-12', value: 20 }];
+  assert.equal(judgeSeries(gap).verdict, 'outlier');
+  // A fall is never explained by a receipt (Pursuit A3VX330: 9 in Oct, 1 in Nov).
+  const fall = [14, 28, 30, 23, 33, 28, 19, 14, 9, 14, 13, 9].map((value, i) => ({ date: mo(i), value, receipts: 5 })).concat([{ date: mo(12), value: 1, receipts: 50 }]);
+  assert.equal(judgeSeries(fall).verdict, 'digit_slip');
+
+  // Fleet level: explained counts leave the findings and are listed apart.
+  const rows = [...wonder.map((p) => ({ ship: 'Wonder', item: 'A50U501201 / 99PRD67071', ...p })),
+    ...flat(120, 0).map((p) => ({ ship: 'Pursuit', item: 'A3VX330', ...p }))];
+  const f = findAnomalies(rows);
+  assert.deepEqual(f.findings.map((x) => x.ship), ['Pursuit']);
+  assert.deepEqual(f.delivered.map((x) => [x.ship, x.value, x.received]), [['Wonder', 20, 12]]);
+  assert.match(f.delivered[0].detail, /^A50U501201 \/ 99PRD67071: 20 against a trailing median of 4: 12 received since 2026-10, when it held 8$/);
+  console.log('ok - anomaly: a high count the receipts cover is a delivery, not a finding; a slipped digit, a fall and an unknown receipt still report');
+}
