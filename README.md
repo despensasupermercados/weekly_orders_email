@@ -92,7 +92,9 @@ newest are tried. A file that matches none of them is tried against cims-hon's m
 counts (`consumption_snapshot`, read only) for the 15 months before this one, on its
 consumable rows only, so the January to August 2026 exports Miguel asked Jonathan for load
 the same way. **One month per email**: two files with the same ship's sheet are refused by
-name. Why, with the measurements on Jonathan's real January files: `docs/DECISIONS.md`, 30 Dec.
+name, and the reply names the two files and the ship to the sender (1 Jan 2027: a file named
+Celebrity carried a Royal ship). Why, with the measurements on Jonathan's real January files:
+`docs/DECISIONS.md`, 30 Dec and 1 Jan 2027.
 
 ### The Azamara route exists and works
 

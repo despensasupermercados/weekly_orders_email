@@ -7,6 +7,40 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **1 Jan 2027 — A refused usage export names the two files and the ship to
+  its sender.** Jonathan sent January 2026 again on 1 Jan 2027, as Miguel
+  asked on 31 Dec: one email, three files. It was refused (ingest_log 4797):
+  "AD in Royal January 2026.xlsx and in Celebrity January 2026.xlsx". The
+  refusal was right. The three January files he sent on 30 Dec are in the
+  Brain's cabinet (recsUrJw4sXEkP8N6, recwXXfBO4dsMVvJU, recEjtnegLEFIZ9y4):
+  Royal has 31 ship sheets from AD to WN, Celebrity has 14 from AX to XC, no
+  code in both, and replayed on 1 Jan through `ingestUsageExport` against the
+  live counts they load as 2026-01, 438 rows, 47 ships, 47 of 49 sheets. So
+  the file named Celebrity on 1 Jan was not the Celebrity export. What it was
+  cannot be read back: the cabinet kept nothing (`CABINET_UPLOAD_KEY` is still
+  not set, ingest_log 4798).
+  1. **The reply was the fault.** It said the email "holds more than one month
+     (or the same file twice) .. send one email per month", which is what he
+     had just done. He could not act on it and forwarded it to Miguel. The two
+     file names were only in the grey log line, and the cause that fits (one
+     brand's export saved under another brand's name) was not among those
+     offered.
+  2. **Now WHY names the two files and the ship**, and WHAT TO DO says what to
+     look at for each of the three causes, which the sheets alone cannot tell
+     apart: a brand saved under another brand's name, one file attached twice,
+     two months in one email. `mailBack.js` reads the names out of the refusal
+     text and falls back to the general wording if that text changes shape;
+     `rayExport.js` names the third cause in the log line. Pinned by
+     `mailBack.test.mjs` 1b, 1c, 1d.
+  - **Not changed:** the check itself, and no guess at which of the two files
+    is wrong (file names are loose; the ship codes are not in our data).
+  - **Not loaded by this change:** January 2026. Jonathan sends the three
+    files of 30 Dec again; it is the first run of the older-month path in
+    production. February to August wait for it (Miguel, 31 Dec).
+  - **Still not in code:** Miguel's ruling of 31 Dec (recXGoh35Bpe1XPsJ), the
+    two 8.5 x 11 rows ADDED. Build it before February to August are loaded,
+    or those months load on the later row alone and have to be sent again.
+
 - **30 Dec — A usage export older than the month-opens loads from the
   month-end counts; a correct file is never sent back.** Miguel, 29 Dec, to
   Jonathan: send the three OBP usage exports "starting with Jan to Nov 2026".

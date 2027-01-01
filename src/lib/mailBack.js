@@ -132,8 +132,22 @@ export function whyNotRead(outcome, to) {
     // is either a part month or a month we cannot check, and from the file
     // alone we cannot tell which. The reply says both, and what to do in each.
     if (/same ship sheets/.test(r)) {
-      why = 'Your email had more than one file for the same ships, so it holds more than one month (or the same file twice). We load one month per email.';
-      todo = `Send one email per month to ${USAGE_INBOX}, with the three files for that month only (Azamara, Royal, Celebrity).`;
+      // NAME THE TWO FILES AND THE SHIP. On 1 Jan 2027 Jonathan sent January
+      // 2026 again, one email, three files, as asked: "Celebrity January
+      // 2026.xlsx" carried a sheet for AD, a ship of the Royal file (ingest_log
+      // 4797). The reply said "it holds more than one month (or the same file
+      // twice) .. send one email per month", which is what he had just done, so
+      // he could not act on it and forwarded it to Miguel. The two file names
+      // were only in the grey log line. A third cause was missing: one brand's
+      // export saved under another brand's name. From the sheets alone the
+      // three causes cannot be told apart, so the reply names the files and the
+      // ship, and says what to look at for each.
+      const m = r.match(/\((.+?) in "([^"]+)" and in "([^"]+)"\)/);
+      why = m
+        ? `Your email had more than one file for the same ships: "${m[2]}" and "${m[3]}" both have a sheet for ${m[1]}. A ship belongs in one file only, so nothing was loaded.`
+        : 'Your email had more than one file for the same ships, so it holds more than one month (or the same file twice). We load one month per email.';
+      todo = (m ? 'Open those two files and look at the sheet tabs. If one brand\'s export was saved under another brand\'s name, or the same file was attached twice, replace that file with the right export. If they are two different months, split them. ' : '') +
+        `Send one email per month to ${USAGE_INBOX}, with the three files for that month only (Azamara, Royal, Celebrity).`;
     } else if (/matches none of the month-opens/.test(r)) {
       why = 'The stock counts in the file do not match the end of any month we hold counts for, so we could not tell which month it covers.';
       todo = `If the export covers only part of a month, or was run before the month closed, run it for the full month (the 1st to the last day) and send it again to ${USAGE_INBOX}. If it already covers one full month, you do not need to do anything: Miguel is told automatically and will check it on our side.`;

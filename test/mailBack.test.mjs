@@ -124,6 +124,51 @@ function env({ key = 'up_test', replyDomains = 'dg3.com', brainStatus = 200, bra
   assert.ok(!/full month/.test(t.mails[0].html), 'not sent back to run the export');
   assert.equal(t.uploads.length, 2, 'both files are filed');
   assert.ok(t.notes.some((n) => /^Usage export REFUSED: two files carry the same ship sheets \(EC in "Celebrity October\.xlsx" and in "Celebrity November\.xlsx"\)/.test(n)), t.notes.join(' || '));
+  assert.match(t.mails[0].html, /&quot;Celebrity October\.xlsx&quot; and &quot;Celebrity November\.xlsx&quot; both have a sheet for EC/, 'the two files and the ship are named in WHY');
+}
+
+// 1c. One month, three files, and one file carries another file's ship. On
+// 1 Jan 2027 Jonathan sent January 2026 exactly as asked (one email, the three
+// files) and "Celebrity January 2026.xlsx" had a sheet for AD, a Royal ship
+// (ingest_log 4797). The reply said the email "holds more than one month (or
+// the same file twice)" and to "send one email per month", which he had just
+// done; he could not act on it and forwarded it to Miguel. The reply must name
+// the two files and the ship in WHY, and say what to check for a brand saved
+// under another brand's name, without telling him his one month is two.
+{
+  const t = env();
+  const book = (sheet) => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([HEAD, ...rowsNov]), sheet);
+    return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
+  };
+  await worker.email(message([['Azamara January 2026.xlsx', book('QS')], ['Royal January 2026.xlsx', book('AD')], ['Celebrity January 2026.xlsx', book('AD')]],
+    { subject: 'January 2026' }), t.e);
+  assert.equal(t.batches.length, 0, 'nothing written');
+  assert.equal(t.mails.length, 1, `one reply: ${t.notes.join(' || ')}`);
+  const html = t.mails[0].html;
+  assert.match(html, /&quot;Royal January 2026\.xlsx&quot; and &quot;Celebrity January 2026\.xlsx&quot; both have a sheet for AD/, 'the two files and the ship are named in WHY');
+  assert.match(html, /A ship belongs in one file only, so nothing was loaded\./);
+  assert.match(html, /If one brand's export was saved under another brand's name, or the same file was attached twice, replace that file with the right export\./, 'the third cause is said');
+  assert.match(html, /Send one email per month to usage@cims\.work, with the three files for that month only/);
+  assert.ok(!/so it holds more than one month/.test(html), 'a sender with one month is not told he sent two');
+  assert.ok(!/full month/.test(html), 'not sent back to run the export');
+  assert.equal(t.uploads.length, 3, 'all three files are filed');
+  assert.ok(t.notes.some((n) => /^Usage export REFUSED: two files carry the same ship sheets \(AD in "Royal January 2026\.xlsx" and in "Celebrity January 2026\.xlsx"\): two months in one email, one file sent twice, or one brand's export saved under another brand's name\./.test(n)), t.notes.join(' || '));
+}
+
+// 1d. The reply reads the files and the ship out of the refusal text. If that
+// text ever loses its shape the reply falls back to the general wording rather
+// than printing "undefined" to a sender.
+{
+  const { whyNotRead } = await import('../src/lib/mailBack.js');
+  const named = whyNotRead({ kind: 'usage', loaded: false, reason: 'two files carry the same ship sheets (AD in "Royal January 2026.xlsx" and in "Celebrity January 2026.xlsx"): x' }, 'usage@cims.work');
+  assert.equal(named.why, 'Your email had more than one file for the same ships: "Royal January 2026.xlsx" and "Celebrity January 2026.xlsx" both have a sheet for AD. A ship belongs in one file only, so nothing was loaded.');
+  assert.match(named.todo, /^Open those two files and look at the sheet tabs\./);
+  const bare = whyNotRead({ kind: 'usage', loaded: false, reason: 'two files carry the same ship sheets' }, 'usage@cims.work');
+  assert.ok(!/undefined/.test(bare.why + bare.todo));
+  assert.match(bare.why, /^Your email had more than one file for the same ships, so it holds more than one month/);
+  assert.match(bare.todo, /^Send one email per month to usage@cims\.work/);
 }
 
 // 2. A complete month loads: filed, and NOBODY is mailed.
