@@ -7,6 +7,58 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **1 Jan 2027 — The two 8.5 x 11 rows are added; a high count the receipts
+  cover is a delivery, not a count to check.** Miguel, 1 Jan 2027, shown what
+  was still open after PR #87: "u do it all whats missinf".
+  1. **The ruling of 31 Dec is built** (Brain recXGoh35Bpe1XPsJ; asked which
+     figure is the month's usage when OBP lists 8.5 x 11 twice on a sheet,
+     Miguel: "Add both rows"). `rayExport.js buildLoad` writes a part number a
+     sheet lists twice as one row with Usage added. Beginning, Additions and
+     Ending are added with it so the row still balances; that part is this
+     session's reading, not Miguel's words, and is his to overrule. The
+     description kept is the later row's. The log line says "both rows added".
+     - **No month on file changes.** Replayed under the new rule on the real
+       files: October and November 2026 give 447 of 447 rows identical to
+       `weekly_obp_consumption` (all four figures), January 2026 gives the
+       same 438 rows as under the old rule. In all 16 sheets of each month the
+       earlier row is zeros. So nothing is sent again; the ruling matters for
+       a month in which a ship still drew down old paper.
+     - The rule is general (any consumable part number listed twice in a
+       sheet), because the table's key is (ship, part, month) and one of two
+       rows was being dropped. Only 8.5 x 11 / 99PRD75632 is listed twice in
+       the files held.
+  2. **A delivery is not a typing error** (`anomaly.js`). The night check of
+     31 Dec reported "Wonder: A50U501201 / 99PRD67071: 20 against a trailing
+     median of 4, 8 robust sigmas out"; Miguel sent it to Jonathan as a count
+     to check and Jonathan answered with a guess about the dry dock.
+     `consumption_snapshot` had the answer in its own `receipts` column: 8
+     held at the end of October, 12 received in November (OBP order
+     PO380396RCL, accepted 20 Nov). A count that stands high is now judged
+     against the receipts over the readings that are themselves high; when
+     they cover the rise from the reading before, it is `delivered`, listed
+     apart by `/anomalies` and not a finding. A fall is never excused, a
+     receipt that does not cover the rise excuses nothing, and a reading with
+     no receipts figure excuses nothing (unknown is not zero).
+     - **Measured on the live table, 1 Jan 2027** (47,241 rows, Oct 2025 to Nov
+       2026): the 7 findings of the 31 Dec digest are reproduced exactly
+       without receipts; with them 6 remain and 1 is explained (Wonder). No
+       new finding appears.
+     - **Not changed, seen:** the 6 that remain are all falls to 1 or 5 read
+       as "the shape of a mistyped digit" (Pursuit A3VX330 and A8DA130, Apex
+       and Edge AC57R70122, Journey 8.5x14 20# Report, Millennium 8.5 x 11).
+       Their monthly series run down steadily with no receipts; they look like
+       stock running out, which is the runway check's job. Whether a fall to a
+       low count is a count to check is Miguel's call.
+     - Whether Wonder should have ORDERED 12 rollers against a usual 4 is a
+       different question from whether the count is right, and no check asks
+       it.
+  3. **January 2026 is loaded by hand** from the three files of 30 Dec in the
+     cabinet, through `ingestUsageExport` and the D1 tool (tools/README.md,
+     the by-hand way in), because the file of 1 Jan was wrong and the right
+     files were already held. The older-month path has therefore still not
+     run in production BY MAIL: February 2026 is its first run, one month,
+     before March to August.
+
 - **1 Jan 2027 — A refused usage export names the two files and the ship to
   its sender.** Jonathan sent January 2026 again on 1 Jan 2027, as Miguel
   asked on 31 Dec: one email, three files. It was refused (ingest_log 4797):
@@ -34,12 +86,10 @@ connector. Newest at the top of each list. Dates are 2026.
      `mailBack.test.mjs` 1b, 1c, 1d.
   - **Not changed:** the check itself, and no guess at which of the two files
     is wrong (file names are loose; the ship codes are not in our data).
-  - **Not loaded by this change:** January 2026. Jonathan sends the three
-    files of 30 Dec again; it is the first run of the older-month path in
-    production. February to August wait for it (Miguel, 31 Dec).
-  - **Still not in code:** Miguel's ruling of 31 Dec (recXGoh35Bpe1XPsJ), the
-    two 8.5 x 11 rows ADDED. Build it before February to August are loaded,
-    or those months load on the later row alone and have to be sent again.
+  - **Not loaded by this change:** January 2026 (loaded by hand the same
+    day from the files of 30 Dec; see the entry above).
+  - **Built the same day:** Miguel's ruling of 31 Dec (recXGoh35Bpe1XPsJ),
+    the two 8.5 x 11 rows ADDED. See the entry above.
 
 - **30 Dec — A usage export older than the month-opens loads from the
   month-end counts; a correct file is never sent back.** Miguel, 29 Dec, to

@@ -202,7 +202,8 @@ function fakeHon(opens = OPENS) {
     };
     return { hon, seen,
       notes: () => db.prepare('SELECT note FROM ingest_log ORDER BY id').all().map((r) => r.note),
-      written: () => db.prepare('SELECT ship, part_number, description, month, end_qty, usage, source FROM weekly_obp_consumption ORDER BY ship, part_number').all() };
+      written: () => db.prepare('SELECT ship, part_number, description, month, end_qty, usage, source FROM weekly_obp_consumption ORDER BY ship, part_number').all(),
+      stock: () => db.prepare('SELECT ship, part_number, description, begin_qty, additions, end_qty, usage FROM weekly_obp_consumption ORDER BY ship, part_number').all() };
   }
   const both = (month, rows = rowsH) => xlsx([['EC', rows('Eclipse', month)], ['IN', rows('Infinity', month)]]);
   // The counts as cims-hon holds them: equal on every consumable, WRONG on the
@@ -237,17 +238,36 @@ function fakeHon(opens = OPENS) {
 
   // H3. A part number OBP lists twice in a sheet (old paper and DG3 paper,
   // "8.5 x 11 / 99PRD75632" on 16 ships in January 2026) is held once in the
-  // counts and is not scored; the later row is the one written, as before.
+  // counts and is not scored. It is written once with BOTH ROWS ADDED (Miguel,
+  // 31 Dec 2026: "Add both rows", Brain recXGoh35Bpe1XPsJ). Until 1 Jan 2027
+  // the later row alone was written, which reads low in a month a ship still
+  // draws down old paper. The row still balances; the description is the
+  // later row's.
   {
-    const twice = (ship, month) => { const r = rowsH(ship, month); r.splice(4, 0, ['P4', '20 LBS 8.5 x 11 PAPER', 0, 0, 0, 0]); return r; };
+    const OLD = ['P4', '20 LBS 8.5 x 11 PAPER', 6, 0, 4, 2];   // old paper: began 6, ended 4, used 2
+    const twice = (ship, month) => { const r = rowsH(ship, month); r.splice(4, 0, OLD.slice()); return r; };
     const t = real({ history: { [M1]: heldAs(M1) } });
     await worker.email(message([['Celebrity January.xlsx', both(M1, twice)]]), { HON: t.hon });
     const w = t.written();
     assert.equal(w.length, 12, `loaded on the five rows that can be compared: ${t.notes().join(' || ')}`);
-    assert.equal(w.find((r) => r.ship === 'Eclipse' && r.part_number === 'P4').description, '20 LBS 8.5 x 11 DG3 PAPER');
-    assert.equal(w.find((r) => r.ship === 'Eclipse' && r.part_number === 'P4').usage, 13);
-    // The log counts what landed, and says what gave way (January 2026 read "454 rows" for 438 written).
-    assert.match(t.notes().find((n) => /^Usage export: /.test(n)), /loaded, 12 rows for 2 ships \(2 of 2 sheets matched[^)]*\); 2 more rows repeated a part number in their sheet, the later row kept \| files:/);
+    const dg3 = rowsH('Eclipse', M1)[4];   // the DG3 paper row as the sheet has it
+    const got = t.stock().find((r) => r.ship === 'Eclipse' && r.part_number === 'P4');
+    assert.equal(got.description, '20 LBS 8.5 x 11 DG3 PAPER');
+    assert.equal(dg3[5], 13, 'the fixture: the later row alone is 13');
+    assert.equal(got.usage, 13 + 2, 'both rows added, not the later row alone');
+    assert.equal(got.begin_qty, dg3[2] + 6); assert.equal(got.additions, dg3[3] + 0); assert.equal(got.end_qty, dg3[4] + 4);
+    // The log counts what landed, and says what was added (January 2026 read "454 rows" for 438 written).
+    assert.match(t.notes().find((n) => /^Usage export: /.test(n)), /loaded, 12 rows for 2 ships \(2 of 2 sheets matched[^)]*\); 2 more rows repeated a part number in their sheet, both rows added \| files:/);
+  }
+  // H3b. An earlier row of zeros adds nothing: the months on file on 1 Jan
+  // 2027 (January, October, November 2026) do not change under the ruling.
+  {
+    const twice = (ship, month) => { const r = rowsH(ship, month); r.splice(4, 0, ['P4', '20 LBS 8.5 x 11 PAPER', 0, 0, 0, 0]); return r; };
+    const t = real({ history: { [M1]: heldAs(M1) } });
+    await worker.email(message([['Celebrity January.xlsx', both(M1, twice)]]), { HON: t.hon });
+    const got = t.stock().find((r) => r.ship === 'Eclipse' && r.part_number === 'P4');
+    const dg3 = rowsH('Eclipse', M1)[4];
+    assert.deepEqual([got.begin_qty, got.additions, got.end_qty, got.usage], [dg3[2], dg3[3], dg3[4], dg3[5]]);
   }
 
   // H4. A month in progress matches no month-open and no month-end count.

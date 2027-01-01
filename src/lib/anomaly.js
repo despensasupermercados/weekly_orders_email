@@ -56,7 +56,10 @@ export function judgeSeries(series, opts = DEFAULTS) {
   const o = { ...DEFAULTS, ...opts };
   const pts = series
     .filter((p) => p && p.date && Number.isFinite(Number(p.value)))
-    .map((p) => ({ date: String(p.date), value: Number(p.value) }))
+    .map((p) => ({ date: String(p.date), value: Number(p.value),
+      // What the feed says arrived in that period, when it says. Absent or
+      // not a number is "not known", never zero.
+      ...(p.receipts != null && Number.isFinite(Number(p.receipts)) ? { receipts: Number(p.receipts) } : {}) }))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
   // A count cannot be negative. This is not statistics, it is arithmetic, and
@@ -131,6 +134,42 @@ export function judgeSeries(series, opts = DEFAULTS) {
     return { verdict: 'normal', latest, base, sigmas: round(sigmas) };
   }
 
+  // A DELIVERY IS NOT A TYPING ERROR.
+  //
+  // On 31 Dec 2026 the night check reported "Wonder: A50U501201 / 99PRD67071:
+  // 20 against a trailing median of 4, 8 robust sigmas out". Miguel sent it
+  // to Jonathan as a count to check, and Jonathan answered with a guess about
+  // the dry dock. The same table already had the answer in the next column:
+  // Wonder held 8 at the end of October and RECEIVED 12 in November (OBP
+  // order PO380396RCL, 12 accepted 20 Nov). 8 + 12 = 20. The count was right
+  // and a person was sent to ask a ship about it (Brain recZfDnmkCrqfODd3:
+  // nothing goes out until our own data has been read).
+  //
+  // So a count that stands HIGH is judged against what the feed says came in.
+  // Walk back over the readings that are themselves high (the episode: a
+  // delivery still on the shelf next month is the same delivery). If the
+  // receipts over the episode cover the rise from the reading before it, the
+  // stock is explained and this is not a finding. A slipped digit is not
+  // covered: 4 typed as 40 with nothing received still reports, and so does
+  // 4 typed as 44 with 4 received. Only rises are excused; a count that
+  // falls is never explained by a receipt. When the feed carries no receipts
+  // for any reading of the episode, nothing is excused: unknown is not zero.
+  if (latest.value > base) {
+    const isHigh = (v) => v > base && ((v - base) / scale >= o.sigma
+      || (base > 0 && v / base >= o.digit_ratio && v - base >= o.floor));
+    let i = pts.length - 1;
+    while (i > 0 && isHigh(pts[i - 1].value)) i--;
+    const episode = pts.slice(i);
+    const before = pts[i - 1];
+    if (before && episode.every((p) => p.receipts !== undefined)) {
+      const received = episode.reduce((a, p) => a + p.receipts, 0);
+      if (received > 0 && received >= latest.value - before.value) {
+        return { verdict: 'delivered', latest, base, sigmas: round(sigmas), received, before,
+          detail: `${latest.value} against a trailing median of ${base}: ${received} received since ${before.date}, when it held ${before.value}` };
+      }
+    }
+  }
+
   return {
     verdict: digitSlip ? 'digit_slip' : 'outlier',
     latest,
@@ -157,10 +196,14 @@ export function findAnomalies(rows, opts = DEFAULTS) {
     // description.
     const k = `${r.ship}\u0000${r.item}`;
     if (!by.has(k)) by.set(k, { ship: r.ship, item: r.item, series: [] });
-    by.get(k).series.push({ date: r.date, value: r.value });
+    by.get(k).series.push({ date: r.date, value: r.value, receipts: r.receipts });
   }
 
   const out = [];
+  // High counts the receipts explain. Not findings, and not hidden either:
+  // /anomalies returns them, so "why did Wonder stop being listed" has an
+  // answer that does not need a session.
+  const delivered = [];
   let judged = 0;
   let noBaseline = 0;
   for (const { ship, item, series } of by.values()) {
@@ -168,6 +211,7 @@ export function findAnomalies(rows, opts = DEFAULTS) {
     if (v.verdict === 'no_baseline') { noBaseline++; continue; }
     judged++;
     if (v.verdict === 'normal') continue;
+    if (v.verdict === 'delivered') { delivered.push({ ship, item, detail: `${item}: ${v.detail}`, value: v.latest.value, baseline: v.base, received: v.received }); continue; }
     out.push({
       ship,
       item,
@@ -189,7 +233,7 @@ export function findAnomalies(rows, opts = DEFAULTS) {
       ? (b.since ? b.since.snapshots : 0) - (a.since ? a.since.snapshots : 0)
       : a.severity === 'critical' ? -1 : 1);
 
-  return { findings: out, judged, no_baseline: noBaseline, series: by.size };
+  return { findings: out, delivered, judged, no_baseline: noBaseline, series: by.size };
 }
 
 // ---- the database side ----
@@ -207,6 +251,8 @@ const VALUE_COLS = ['on_hand', 'qty', 'quantity', 'consumed', 'usage', 'value', 
 // naming mismatch, not missing data. One monthly snapshot per row, so the
 // fourteen-snapshot window below is fourteen months.
 const DATE_COLS = ['snapshot_date', 'date', 'as_of', 'ts', 'month'];
+// What arrived in the period (see "A DELIVERY IS NOT A TYPING ERROR" above).
+const RECEIPT_COLS = ['receipts', 'received', 'additions'];
 
 // Fourteen snapshots is enough for a median to mean something and short enough
 // that a genuine step change - a new machine, a route change - stops being
@@ -223,6 +269,8 @@ export async function anomalyFindings(hon, opts = DEFAULTS) {
   const itemCol = firstPresent(probe.columns, ITEM_COLS);
   const valueCol = firstPresent(probe.columns, VALUE_COLS);
   const dateCol = firstPresent(probe.columns, DATE_COLS);
+  // Optional. Without it the check runs as it always did and excuses nothing.
+  const receiptsCol = firstPresent(probe.columns, RECEIPT_COLS);
   const missing = [
     !itemCol && `item (looked for ${ITEM_COLS.join(', ')})`,
     !valueCol && `value (looked for ${VALUE_COLS.join(', ')})`,
@@ -245,7 +293,8 @@ export async function anomalyFindings(hon, opts = DEFAULTS) {
     SELECT ship,
            ${itemCol}  AS item,
            ${dateCol}  AS date,
-           ${valueCol} AS value
+           ${valueCol} AS value,
+           ${receiptsCol || 'NULL'} AS receipts
       FROM consumption_snapshot
      WHERE ${dateCol} IN (SELECT d FROM recent)
        AND ${valueCol} IS NOT NULL
@@ -274,5 +323,5 @@ export async function anomalyFindings(hon, opts = DEFAULTS) {
     return { ran: false, findings: [], reason: 'consumption_snapshot returned no rows in the last ' + WINDOW_SNAPSHOTS + ' snapshots' };
   }
   const res = findAnomalies(rows, opts);
-  return { ran: true, reason: null, columns: { itemCol, valueCol, dateCol }, ...res };
+  return { ran: true, reason: null, columns: { itemCol, valueCol, dateCol, receiptsCol: receiptsCol || null }, ...res };
 }

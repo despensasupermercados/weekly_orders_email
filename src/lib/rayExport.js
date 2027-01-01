@@ -40,6 +40,8 @@
 // Only consumables are written (the same filter as the September load); the
 // write is INSERT OR REPLACE, so re-sending a month replaces it, and a
 // complete export replaces rows computed as a fallback (source 'computed').
+// A part number a sheet lists twice is written once, both rows added (Miguel,
+// 31 Dec 2026; buildLoad).
 //
 // A MONTH OLDER THAN THE MONTH-OPENS (30 Dec 2026). On 29 Dec Miguel asked
 // Jonathan for the exports "starting with Jan to Nov 2026". Jonathan sent
@@ -200,22 +202,36 @@ export function buildLoad({ workbooks, monthOpen, month, utils, batch = 100, con
     if (r.usage == null) { bad.push(`${ship} ${r.part_number}: no usage figure`); continue; }
     out.push([ship, r.part_number, r.description, month, r.begin, r.add, r.end, r.usage, 'ray-export']);
   }
-  // A PART NUMBER LISTED TWICE IN A SHEET IS ONE ROW IN THE TABLE. OBP lists
-  // "8.5 x 11 / 99PRD75632" as old paper and as DG3 paper; the key is (ship,
-  // part, month), so INSERT OR REPLACE always kept the later row, and the log
-  // counted both (January 2026: "454 rows" for 438 written). The later row is
-  // kept here, as before, so the count is what lands; `repeated` says how many
-  // gave way. Whether the two should be added instead is Miguel's call
-  // (DECISIONS.md, 30 Dec 2026): in January every earlier row was zero.
-  const last = new Map();
-  for (const v of out) last.set(`${v[0]}|${v[1]}`, v);
-  const kept = [...last.values()];
+  // A PART NUMBER LISTED TWICE IN A SHEET IS ONE ROW IN THE TABLE, AND ITS
+  // USAGE IS BOTH ROWS ADDED. OBP lists "8.5 x 11 / 99PRD75632" as old paper
+  // and as DG3 paper; the key is (ship, part, month). Until 1 Jan 2027 INSERT
+  // OR REPLACE kept the later row, and first the log counted both (January
+  // 2026: "454 rows" for 438 written). Miguel, 31 Dec 2026, asked which figure
+  // is the month's usage: "Add both rows" (Brain recXGoh35Bpe1XPsJ). A ship
+  // still drawing down old paper used both that month; the later row alone
+  // read low. Beginning, Additions and Ending are added with it, so the row
+  // still balances (begin + additions - ending = usage); the description kept
+  // is the later row's, as before. On the files held on 1 Jan 2027 (January,
+  // October and November 2026, 16 sheets each) the earlier row's usage is
+  // zero every time, so no row on file changes. `repeated` says how many rows
+  // were added into another.
+  const one = new Map();
+  let repeated = 0;
+  for (const v of out) {
+    const k = `${v[0]}|${v[1]}`;
+    const held = one.get(k);
+    if (!held) { one.set(k, v.slice()); continue; }
+    repeated++;
+    held[2] = v[2];
+    for (const i of [4, 5, 6, 7]) held[i] = held[i] == null && v[i] == null ? null : (held[i] || 0) + (v[i] || 0);
+  }
+  const kept = [...one.values()];
   const sql = [];
   for (let i = 0; i < kept.length; i += batch) {
     sql.push('INSERT OR REPLACE INTO weekly_obp_consumption (ship, part_number, description, month, begin_qty, additions, end_qty, usage, source) VALUES\n' +
       kept.slice(i, i + batch).map((v) => `(${v.map(q).join(',')})`).join(',\n') + ';');
   }
-  return { sql, rows: kept.length, repeated: out.length - kept.length, ships: new Set(kept.map((v) => v[0])).size, report, skipped, bad, mapped, sheets: map.size, hits };
+  return { sql, rows: kept.length, repeated, ships: new Set(kept.map((v) => v[0])).size, report, skipped, bad, mapped, sheets: map.size, hits };
 }
 
 // The month a month-open closes: the count on 2026-12-01 is November's Ending.
@@ -383,5 +399,5 @@ export function usageExportNote(r, files) {
   return `Usage export: ${r.month} loaded, ${r.rows} rows for ${r.ships} ships ` +
     `(${r.mapped} of ${r.sheets} sheets matched ${r.history ? `the month-end count on file for ${r.month}` : `the ${r.open} count`})` +
     (r.bad && r.bad.length ? `; ${r.bad.length} rows had no usage figure` : '') +
-    (r.repeated ? `; ${r.repeated} more rows repeated a part number in their sheet, the later row kept` : '') + f;
+    (r.repeated ? `; ${r.repeated} more rows repeated a part number in their sheet, both rows added` : '') + f;
 }
