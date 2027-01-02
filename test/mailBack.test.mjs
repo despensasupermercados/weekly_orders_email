@@ -309,10 +309,12 @@ for (const [label, msg, opts, why] of [
   const r = await runWatchdog({ HON: hon }, '2026-12-29', { repair: false });
   const f = r.findings.filter((x) => x.check === 'ingest_refused');
   assert.equal(seen.length, 1, 'check 8 asks for all four failure lines in one query');
-  assert.equal(f.length, 2);
-  assert.ok(f.every((x) => x.severity === 'critical'));
-  assert.match(f[0].detail, /Cabinet NOT FILED/);
-  assert.match(f[1].detail, /Reply NOT SENT/);
+  const c = r.findings.filter((x) => x.check === 'cabinet_key');
+  assert.equal(c.length, 1, 'the unset key is its own line (2 Jan 2027, checkEight.test.mjs)');
+  assert.match(c[0].detail, /CABINET_UPLOAD_KEY is not set/);
+  assert.equal(f.length, 1);
+  assert.ok([...c, ...f].every((x) => x.severity === 'critical'));
+  assert.match(f[0].detail, /Reply NOT SENT/);
 }
 
 console.log('ok - after the read: a file not read is answered to its sender once, in plain words; a loaded file is not; every file to usage@ or azamara@ is filed in the cabinet; failures reach night check 8');

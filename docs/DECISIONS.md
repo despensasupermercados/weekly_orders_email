@@ -7,6 +7,23 @@ connector. Newest at the top of each list. Dates are 2026.
 
 ## Decisions that shape the code (do not re-open)
 
+- **2 Jan 2027 — Night check 8: one cause is one line, and a refusal made good
+  is not reported.** Miguel, 2 Jan 2027, pasting a digest of "5 things need a
+  human": "Why haven u fix this". Four of the five were one cause, the secret
+  CABINET_UPLOAD_KEY never set (since 28 Dec), once per mail and NEW each time
+  because the memory key keeps the file names. The fifth, January 2026 refused
+  at 09:11 UTC on 1 Jan, had been loaded at 16:49 the same day.
+  1. Cabinet failures caused by the key (unset, or refused with 403) are one
+     `cabinet_key` line that says what to do. It is critical while it stands:
+     mailed once, then weekly. Any other cabinet failure still has its own line.
+  2. A `Usage export REFUSED` is dropped only when every workbook in the mail
+     names a month and every one of those months has since been loaded from
+     OBP's export for 45 ships or more (44 or fewer can mean a brand is
+     missing). Any doubt keeps it.
+  3. The 5-row cap is gone. It was full of cabinet lines, so an older refusal
+     of Ray's MLS would have been hidden.
+  This does not set the key. Only a person can.
+
 - **1 Jan 2027 — An item Miguel discontinued is not a count to check.** The
   night check of 31 Dec read "Journey: 8.5x14 20# Report: 1 against a trailing
   median of 8 - the shape of a mistyped digit". Miguel asked Jonathan whether

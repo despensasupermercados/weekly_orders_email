@@ -39,6 +39,7 @@ const CHECK_LABEL = {
   schedule_expiring: 'Schedule running out',
   send_failed: 'Weekly email failed',
   ingest_refused: 'Ingest refused a file',
+  cabinet_key: 'Files are not being kept',
   ship_join: 'Ship names do not match',
   weekly_silent: 'Weekly email did not run',
   no_due_date: 'Unusable voyage row',
