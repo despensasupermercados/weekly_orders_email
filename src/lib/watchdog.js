@@ -67,6 +67,56 @@ import { columnsOf } from './schema.js';
 const one = async (db, sql, ...b) => (await db.prepare(sql).bind(...b).first()) || {};
 const many = async (db, sql, ...b) => ((await db.prepare(sql).bind(...b).all()).results || []);
 
+// ---- check 8 helpers ----
+// A cabinet failure whose cause is the key itself, not the file: every mail
+// fails the same way until a person fixes the key. null for any other note.
+export function cabinetKeyFault(note) {
+  const n = String(note || '');
+  if (!n.startsWith('Cabinet NOT FILED')) return null;
+  if (/CABINET_UPLOAD_KEY is not set/.test(n)) return 'unset';
+  if (/HTTP 403: [^;|]*not an upload key/.test(n)) return 'refused';
+  return null;
+}
+
+// The months a refused usage mail was about, from its workbook names ("Royal
+// January 2026.xlsx"). null unless EVERY workbook names one: a mail that
+// cannot be placed stays reported.
+const MONTH_RE = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s._-]+(20\d\d)\b/i;
+const MON3 = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+export function refusedMonths(note) {
+  const m = String(note || '').match(/^Usage export REFUSED:[\s\S]* \| files: (.+)$/);
+  if (!m) return null;
+  const books = m[1].split(', ').filter((f) => !/\.(png|jpe?g|gif|bmp)$/i.test(f.trim()));
+  if (!books.length) return null;
+  const months = new Set();
+  for (const f of books) {
+    const x = f.match(MONTH_RE);
+    if (!x) return null;
+    months.add(`${x[2]}-${String(MON3.indexOf(x[1].toLowerCase()) + 1).padStart(2, '0')}`);
+  }
+  return [...months];
+}
+
+// 48 ships; the smallest brand file (Azamara) is 4 of them. 44 or fewer can
+// mean a brand is missing, so only 45 or more is a whole month. January and
+// February 2026 loaded 47, October and November 49.
+const WHOLE_MONTH_SHIPS = 45;
+// True when every month the refused mail was about has since been loaded whole
+// from OBP's export. Any doubt, or a read that fails, answers false.
+export async function usageRefusalMadeGood(hon, row) {
+  const months = refusedMonths(row && row.note);
+  if (!months) return false;
+  try {
+    for (const mo of months) {
+      const r = await hon.prepare(
+        `SELECT COUNT(DISTINCT ship) ships FROM ${CSV_CONSUMPTION}
+          WHERE month = ?1 AND source = 'ray-export' AND loaded_at > ?2`).bind(mo, row.ts).first();
+      if (!r || !(Number(r.ships) >= WHOLE_MONTH_SHIPS)) return false;
+    }
+    return true;
+  } catch (_) { return false; }
+}
+
 export async function runWatchdog(env, today, { repair = true } = {}) {
   const hon = env.HON;
   const findings = [];
@@ -371,8 +421,37 @@ export async function runWatchdog(env, today, { repair = true } = {}) {
         AND (note LIKE 'Azamara MLS REFUSED%' OR note LIKE 'Usage export REFUSED%'
              OR note LIKE 'Cabinet NOT FILED%' OR note LIKE 'Reply NOT SENT%')
         AND ts >= datetime(?, '-8 day')
-      ORDER BY ts DESC LIMIT 5`, today);
-  for (const r of refused) add('critical', 'ingest_refused', `${r.ts}: ${r.note}`);
+      ORDER BY ts DESC LIMIT 200`, today);
+  // ONE CAUSE, ONE LINE; A REFUSAL THAT WAS MADE GOOD IS NOT ONE (2 Jan 2027).
+  // The digest of 2 Jan said "5 things need a human". Four were the same unset
+  // secret, one line per mail, each NEW because the file names differ; the
+  // fifth was January 2026, loaded 13 hours before the digest went out. The
+  // cap of 5 rows was also full of cabinet lines, so an older MLS refusal
+  // would have been pushed out of sight.
+  const keyFaults = refused.filter((r) => cabinetKeyFault(r.note));
+  const rest = refused.filter((r) => !cabinetKeyFault(r.note));
+  if (keyFaults.length) {
+    const unset = keyFaults.filter((r) => cabinetKeyFault(r.note) === 'unset');
+    const wrong = keyFaults.filter((r) => cabinetKeyFault(r.note) === 'refused');
+    // Counts only, no file names: the finding's memory key masks digits, so
+    // the line is NEW once, then quiet, then a weekly reminder.
+    if (unset.length && !env.CABINET_UPLOAD_KEY) {
+      add('critical', 'cabinet_key', `The secret CABINET_UPLOAD_KEY is not set on weekly-orders-email, so no file mailed to ` +
+        `usage@ or azamara@ is kept in the Brain's cabinet (${unset.length} mail(s) in the last 8 days). The files are still read and loaded. ` +
+        `Set it in Cloudflare: Workers & Pages, weekly-orders-email, Settings, Variables and Secrets`);
+    } else if (unset.length) {
+      add('warn', 'cabinet_key', `CABINET_UPLOAD_KEY is set now. Files on ${unset.length} mail(s) that came before it were not kept in the cabinet: file them by hand or have them mailed again`);
+    }
+    if (wrong.length) {
+      add('critical', 'cabinet_key', `The Brain's cabinet refuses the key in CABINET_UPLOAD_KEY (HTTP 403, ${wrong.length} mail(s) in the last 8 days). Replace it with the current upload key`);
+    }
+  }
+  let shown = 0;
+  for (const r of rest) {
+    if (await usageRefusalMadeGood(hon, r)) continue;
+    if (shown++ < 10) add('critical', 'ingest_refused', `${r.ts}: ${r.note}`);
+  }
+  if (shown > 10) add('critical', 'ingest_refused', `${shown - 10} more refusal(s) in the last 8 days, see ingest_log`);
 
   // ---- 9. Is any mail reaching this Worker at all? ----
   // THE FAILURE THIS EXISTS FOR. On 10 Sep 2026 Ray's MLS bounced back to Ray:
